@@ -38,8 +38,10 @@ fn acquire_instance_lock() -> std::fs::File {
 async fn main() {
     let _lock = acquire_instance_lock();
 
+    let debug = std::env::args().any(|arg| arg == "--debug");
+
     init_dir();
-    init_logging();
+    let _log_guard = init_logging(debug);
 
     if std::env::var("DBUS_SESSION_BUS_ADDRESS").is_err() {
         warn!("DBUS_SESSION_BUS_ADDRESS not set — systray will not work");
