@@ -6,7 +6,7 @@
 
 rustPlatform.buildRustPackage {
   pname = "mimi-ime";
-  version = "1.2-unstable";
+  version = "dev";
 
   src = ../.;
   nativeBuildInputs = [
