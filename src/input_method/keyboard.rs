@@ -515,6 +515,6 @@ fn toggle_mode(state: &mut InputMethodState) {
     info!("Hotkey: mode toggled to {:?}", new_mode);
     state
         .notifier
-        .send(crate::systray::tray::TrayMessage::ModeChanged(new_mode))
+        .send(crate::systray::tray::TrayCommand::ModeChanged(new_mode))
         .ok();
 }

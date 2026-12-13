@@ -12,7 +12,7 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use xkbcommon::xkb;
 
-use crate::{config::GlobalAppState, systray::tray::TrayMessage};
+use crate::{config::GlobalAppState, systray::tray::TrayCommand};
 
 #[derive(Debug)]
 pub enum PendingOp<'a> {
@@ -76,7 +76,7 @@ pub struct InputMethodState {
     pub backspace_held_since: Option<std::time::Instant>,
     pub backspace_last_repeat: Option<std::time::Instant>,
     pub app_state: Arc<Mutex<GlobalAppState>>,
-    pub notifier: tokio::sync::mpsc::UnboundedSender<TrayMessage>,
+    pub notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
     pub surrounding_text: String,
     pub surrounding_cursor: i32,
     pub surrounding_anchor: i32,
@@ -96,7 +96,7 @@ pub struct InputMethodState {
 impl InputMethodState {
     pub fn new(
         app_state: Arc<Mutex<GlobalAppState>>,
-        notifier: tokio::sync::mpsc::UnboundedSender<TrayMessage>,
+        notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
     ) -> Self {
         Self {
             seat: None,

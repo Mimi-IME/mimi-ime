@@ -1,19 +1,33 @@
-use crate::config::{APP_NAME, InputMode, ThemeMode, set_app_config};
+use crate::config::{APP_NAME, InputMode};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
-pub enum TrayMessage {
+pub enum TrayCommand {
     ModeChanged(InputMode),
 }
 
 #[derive(Debug)]
 pub struct MimiTray {
     pub current_mode: InputMode,
-    pub current_theme: ThemeMode,
-    pub current_hotkey: String,
     pub enable_telex: bool,
     pub enable_vni: bool,
-    pub notifier: UnboundedSender<TrayMessage>,
+    pub notifier: UnboundedSender<TrayCommand>,
+}
+
+impl MimiTray {
+    fn enabled_modes(&self) -> Vec<InputMode> {
+        let mut modes = vec![InputMode::English];
+
+        if self.enable_vni {
+            modes.push(InputMode::Vni);
+        }
+
+        if self.enable_telex {
+            modes.push(InputMode::Telex);
+        }
+
+        modes
+    }
 }
 
 impl ksni::Tray for MimiTray {
@@ -59,24 +73,15 @@ impl ksni::Tray for MimiTray {
             RadioGroup {
                 selected,
                 select: Box::new(move |this: &mut Self, idx| {
-                    let mut modes = vec![InputMode::English];
-                    if this.enable_vni {
-                        modes.push(InputMode::Vni);
+                    let Some(new_mode) = this.enabled_modes().get(idx).copied() else {
+                        return;
+                    };
+
+                    info!("Tray: mode change requested: {:?}", new_mode);
+
+                    if let Err(err) = this.notifier.send(TrayCommand::ModeChanged(new_mode)) {
+                        tracing::error!("Failed to send tray command: {}", err);
                     }
-                    if this.enable_telex {
-                        modes.push(InputMode::Telex);
-                    }
-                    let new_mode = modes[idx];
-                    info!("Tray: mode changed to {:?}", new_mode);
-                    this.current_mode = new_mode;
-                    set_app_config(
-                        new_mode,
-                        this.current_theme,
-                        &this.current_hotkey,
-                        this.enable_telex,
-                        this.enable_vni,
-                    );
-                    this.notifier.send(TrayMessage::ModeChanged(new_mode)).ok();
                 }),
                 options,
             }

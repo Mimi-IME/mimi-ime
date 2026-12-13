@@ -21,7 +21,7 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 use crate::config::GlobalAppState;
 use crate::input_method::keyboard::{forward_key, handle_keyboard_event};
 use crate::input_method::state::{InputMethodState, PendingOp, log_pending};
-use crate::systray::tray::TrayMessage;
+use crate::systray::tray::TrayCommand;
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for InputMethodState {
     fn event(
@@ -298,7 +298,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, ()> for InputMethodState {
 
 pub fn start_input_method(
     app_state: Arc<Mutex<GlobalAppState>>,
-    notifier: tokio::sync::mpsc::UnboundedSender<TrayMessage>,
+    notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         match try_connect(app_state.clone(), notifier.clone()) {
@@ -315,7 +315,7 @@ pub fn start_input_method(
 
 fn try_connect(
     app_state: Arc<Mutex<GlobalAppState>>,
-    notifier: tokio::sync::mpsc::UnboundedSender<TrayMessage>,
+    notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, mut event_queue) = registry_queue_init::<InputMethodState>(&conn)?;
