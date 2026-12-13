@@ -1,6 +1,7 @@
 use ksni::TrayMethods;
-use mimi_ime::config::{get_app_config, init_dir, init_logging};
+use mimi_ime::config::{InputMode, get_app_config, init_dir, init_logging};
 use mimi_ime::input_method::start_input_method;
+use mimi_ime::notification;
 use mimi_ime::systray::tray::{MimiTray, TrayMessage};
 use rustix::fs::{FlockOperation, flock};
 use std::fs::OpenOptions;
@@ -77,9 +78,22 @@ async fn main() {
                 TrayMessage::ModeChanged(mode) => {
                     info!("Mode changed to: {:?}", mode);
                     app_state_tray.lock().unwrap().current_mode = mode;
+
                     let handle = tray_handle_msg.lock().unwrap().clone();
                     if let Some(handle) = handle {
                         handle.update(|tray| tray.current_mode = mode).await;
+                    }
+
+                    let mode_name = match mode {
+                        InputMode::Vni => "Vietnamese Vni",
+                        InputMode::Telex => "Vietnamese Telex",
+                        InputMode::English => "English",
+                    };
+
+                    if let Err(error) =
+                        notification::desktop::notify("Input mode changed", mode_name).await
+                    {
+                        warn!("Failed to send desktop notification: {}", error);
                     }
                 }
             }
