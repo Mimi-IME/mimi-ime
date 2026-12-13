@@ -17,6 +17,7 @@ pub struct GlobalAppState {
     pub hotkey: String,
     pub enable_telex: bool,
     pub enable_vni: bool,
+    pub enable_mode_changed_notification: bool,
 }
 
 impl GlobalAppState {

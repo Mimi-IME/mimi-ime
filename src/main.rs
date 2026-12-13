@@ -90,8 +90,16 @@ async fn main() {
                         InputMode::English => "English",
                     };
 
-                    if let Err(error) =
-                        notification::desktop::notify("Input mode changed", mode_name).await
+                    let enable_notification = {
+                        app_state_tray
+                            .lock()
+                            .unwrap()
+                            .enable_mode_changed_notification
+                    };
+
+                    if enable_notification
+                        && let Err(error) =
+                            notification::desktop::notify("Input mode changed", mode_name).await
                     {
                         warn!("Failed to send desktop notification: {}", error);
                     }
