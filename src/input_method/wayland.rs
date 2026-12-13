@@ -234,7 +234,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                     state.pending_own_commits -= 1;
 
                     if state.pending_own_commits == 0 && !state.pending_forward_keys.is_empty() {
-                        let keys: Vec<_> = state.pending_forward_keys.drain(..).collect();
+                        let keys = std::mem::take(&mut state.pending_forward_keys);
                         debug!("All commits acked: forwarding {} deferred keys", keys.len());
                         for (time, key, key_state) in keys {
                             forward_key(state, time, key, key_state);

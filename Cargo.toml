@@ -11,18 +11,18 @@ panic = 'abort'
 strip = true
 
 [dependencies]
-tokio = { version = "1.52.3", features = ["rt", "macros", "signal"] }
-ksni = "0.3.4"
+tokio = { version = "1.54.2", features = ["rt", "macros", "signal"] }
+ksni = "0.3.9"
 users = "0.11.0"
 vi = "0.8.0"
-wayland-client = "0.31.14"
+wayland-client = "0.31.15"
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 xkbcommon = "0.9.0"
-toml = "1.1.2"
-serde = { version = "1.0.228", features = ["derive"] }
+toml = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
-polling = { version = "3.11.0", features = ["tracing"] }
+polling = { version = "3.12.0", features = ["tracing"] }
 wayland-protocols = { version = "0.32.13", features = ["client"] }
-rustix = { version = "1.1.4", features = ["fs"] }
+rustix = { version = "1.1.6", features = ["fs"] }

@@ -36,7 +36,7 @@ pub fn tick_pending_forward(state: &mut InputMethodState) {
         "Deferred forward timeout, force-forwarding {} keys",
         state.pending_forward_keys.len()
     );
-    let keys: Vec<_> = state.pending_forward_keys.drain(..).collect();
+    let keys = std::mem::take(&mut state.pending_forward_keys);
     for (time, key, key_state) in keys {
         forward_key(state, time, key, key_state);
     }
