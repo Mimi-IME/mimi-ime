@@ -1,7 +1,8 @@
 use ksni::TrayMethods;
+use mimi_ime::app::handle_tray_command;
 use mimi_ime::config::{get_app_config, init_dir, init_logging};
 use mimi_ime::input_method::start_input_method;
-use mimi_ime::systray::tray::{MimiTray, TrayMessage};
+use mimi_ime::systray::tray::{MimiTray, TrayCommand};
 use rustix::fs::{FlockOperation, flock};
 use std::fs::OpenOptions;
 use std::sync::Arc;
@@ -58,8 +59,6 @@ async fn main() {
     let app_state_wayland = app_state.clone();
     let app_state_tray = app_state.clone();
     let current_mode = app_state.lock().unwrap().current_mode;
-    let current_theme = app_state.lock().unwrap().theme;
-    let current_hotkey = app_state.lock().unwrap().hotkey.clone();
     let current_enable_telex = app_state.lock().unwrap().enable_telex;
     let current_enable_vni = app_state.lock().unwrap().enable_vni;
     info!("Loaded config, current mode: {:?}", current_mode);
@@ -77,15 +76,25 @@ async fn main() {
     let tray_handle_msg = tray_handle.clone();
 
     tokio::spawn(async move {
-        while let Some(msg) = tray_msgs.recv().await {
-            match msg {
-                TrayMessage::ModeChanged(mode) => {
+        while let Some(command) = tray_msgs.recv().await {
+            match command {
+                TrayCommand::ModeChanged(mode) => {
+                    {
+                        let mut state = app_state_tray.lock().unwrap();
+
+                        handle_tray_command(TrayCommand::ModeChanged(mode), &mut state);
+                    }
+
                     info!("Mode changed to: {:?}", mode);
-                    app_state_tray.lock().unwrap().current_mode = mode;
 
                     let handle = tray_handle_msg.lock().unwrap().clone();
+
                     if let Some(handle) = handle {
-                        handle.update(|tray| tray.current_mode = mode).await;
+                        handle
+                            .update(|tray| {
+                                tray.current_mode = mode;
+                            })
+                            .await;
                     }
 
                     #[cfg(feature = "notifications")]
@@ -119,8 +128,6 @@ async fn main() {
         loop {
             let tray = MimiTray {
                 current_mode,
-                current_theme,
-                current_hotkey: current_hotkey.clone(),
                 enable_telex: current_enable_telex,
                 enable_vni: current_enable_vni,
                 notifier: notifier.clone(),
