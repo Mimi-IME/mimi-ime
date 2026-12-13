@@ -88,6 +88,13 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
     ) {
         match event {
             zwp_input_method_v2::Event::Activate => {
+                info!(
+                    "IME Activated: pending_chars={} queued_keys={} own_commits={} serial={}",
+                    state.pending_chars.len(),
+                    state.pending_forward_keys.len(),
+                    state.pending_own_commits,
+                    state.serial,
+                );
                 debug!("IME Activated");
                 log_pending(state, PendingOp::Observe("activate"));
                 state.keyboard_grab = Some(im.grab_keyboard(qh, ()));
@@ -96,6 +103,13 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                 state.pending_forward_deadline = None;
             }
             zwp_input_method_v2::Event::Deactivate => {
+                info!(
+                    "IME Deactivated: pending_chars={} queued_keys={} own_commits={} serial={}",
+                    state.pending_chars.len(),
+                    state.pending_forward_keys.len(),
+                    state.pending_own_commits,
+                    state.serial,
+                );
                 debug!("IME Deactivated");
                 if let Some(kb) = state.keyboard_grab.take() {
                     kb.release();
@@ -175,6 +189,15 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
             }
             zwp_input_method_v2::Event::Done => {
                 state.serial += 1;
+                debug!(
+                    "IME Done: serial={} pending_chars={} pending_commit={} own_commits={} queued_keys={} cause={:?}",
+                    state.serial,
+                    state.pending_chars.len(),
+                    state.pending_commit,
+                    state.pending_own_commits,
+                    state.pending_forward_keys.len(),
+                    state.pending_text_change_cause,
+                );
 
                 let external_by_cause = matches!(
                     state.pending_text_change_cause.take(),
@@ -213,8 +236,8 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                     if state.pending_own_commits == 0 && !state.pending_forward_keys.is_empty() {
                         let keys: Vec<_> = state.pending_forward_keys.drain(..).collect();
                         debug!("All commits acked: forwarding {} deferred keys", keys.len());
-                        for (key, key_state) in keys {
-                            forward_key(state, key, key_state);
+                        for (time, key, key_state) in keys {
+                            forward_key(state, time, key, key_state);
                         }
                         state.pending_forward_deadline = None;
                     }

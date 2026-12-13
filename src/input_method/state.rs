@@ -86,9 +86,10 @@ pub struct InputMethodState {
     pub pending_own_commits: u32,
     pub last_own_commit_at: Option<std::time::Instant>,
     pub last_key_event_at: Option<std::time::Instant>,
+    pub last_input_time: Option<(u32, std::time::Instant)>,
     pub pending_commit: bool,
     pub surrounding_initialized: bool,
-    pub pending_forward_keys: Vec<(u32, WEnum<KeyState>)>,
+    pub pending_forward_keys: Vec<(u32, u32, WEnum<KeyState>)>,
     pub pending_forward_deadline: Option<std::time::Instant>,
 }
 
@@ -125,6 +126,7 @@ impl InputMethodState {
             pending_own_commits: 0,
             last_own_commit_at: None,
             last_key_event_at: None,
+            last_input_time: None,
             pending_commit: false,
             surrounding_initialized: false,
             pending_forward_keys: Vec::new(),
