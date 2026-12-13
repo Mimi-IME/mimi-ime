@@ -1,7 +1,6 @@
 use ksni::TrayMethods;
-use mimi_ime::config::{InputMode, get_app_config, init_dir, init_logging};
+use mimi_ime::config::{get_app_config, init_dir, init_logging};
 use mimi_ime::input_method::start_input_method;
-use mimi_ime::notification;
 use mimi_ime::systray::tray::{MimiTray, TrayMessage};
 use rustix::fs::{FlockOperation, flock};
 use std::fs::OpenOptions;
@@ -9,6 +8,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{error, info, warn};
+
+#[cfg(feature = "notifications")]
+use mimi_ime::config::InputMode;
+#[cfg(feature = "notifications")]
+use mimi_ime::notification;
 
 fn acquire_instance_lock() -> std::fs::File {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
@@ -84,24 +88,27 @@ async fn main() {
                         handle.update(|tray| tray.current_mode = mode).await;
                     }
 
-                    let mode_name = match mode {
-                        InputMode::Vni => "Vietnamese Vni",
-                        InputMode::Telex => "Vietnamese Telex",
-                        InputMode::English => "English",
-                    };
-
-                    let enable_notification = {
-                        app_state_tray
-                            .lock()
-                            .unwrap()
-                            .enable_mode_changed_notification
-                    };
-
-                    if enable_notification
-                        && let Err(error) =
-                            notification::desktop::notify("Input mode changed", mode_name).await
+                    #[cfg(feature = "notifications")]
                     {
-                        warn!("Failed to send desktop notification: {}", error);
+                        let mode_name = match mode {
+                            InputMode::Vni => "Vietnamese Vni",
+                            InputMode::Telex => "Vietnamese Telex",
+                            InputMode::English => "English",
+                        };
+
+                        let enable_notification = {
+                            app_state_tray
+                                .lock()
+                                .unwrap()
+                                .enable_mode_changed_notification
+                        };
+
+                        if enable_notification
+                            && let Err(error) =
+                                notification::desktop::notify("Input mode changed", mode_name).await
+                        {
+                            warn!("Failed to send desktop notification: {}", error);
+                        }
                     }
                 }
             }

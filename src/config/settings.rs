@@ -8,6 +8,8 @@ use super::state::{GlobalAppState, ThemeMode};
 pub struct AppConfig {
     input: InputConfig,
     ui: Option<UiConfig>,
+
+    #[cfg(feature = "notifications")]
     notification: Option<NotificationConfig>,
 }
 
@@ -24,6 +26,7 @@ pub struct UiConfig {
     hotkey: Option<String>,
 }
 
+#[cfg(feature = "notifications")]
 #[derive(Deserialize)]
 pub struct NotificationConfig {
     enable_mode_changed: Option<bool>,
@@ -37,10 +40,15 @@ pub fn get_app_config() -> GlobalAppState {
         "Telex" => InputMode::Telex,
         _ => InputMode::English,
     };
+    #[cfg(feature = "notifications")]
     let enable_mode_changed_notification = config
         .notification
         .and_then(|n| n.enable_mode_changed)
         .unwrap_or(true);
+
+    #[cfg(not(feature = "notifications"))]
+    let enable_mode_changed_notification = false;
+
     let theme = match config.ui.as_ref().and_then(|u| u.theme.as_deref()) {
         Some("Light") => ThemeMode::Light,
         Some("Dark") => ThemeMode::Dark,
