@@ -1,23 +1,42 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
+use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling;
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::fmt;
 
 use super::paths::log_dir;
 
 const LOG_RETENTION_DAYS: u64 = 7;
 
-pub fn init_logging() {
-    let dir = log_dir();
-    cleanup_old_logs(&dir);
+pub fn init_logging(debug: bool) -> Option<WorkerGuard> {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new(if debug { "debug" } else { "error" }));
 
-    let file_appender = rolling::daily(&dir, "mimi-ime.log");
-    fmt()
-        .with_writer(file_appender)
-        .with_env_filter(EnvFilter::new("debug"))
-        .with_target(true)
-        .with_line_number(true)
-        .init();
+    if debug {
+        let dir = log_dir();
+        cleanup_old_logs(&dir);
+
+        let file_appender = rolling::daily(&dir, "mimi-ime.log");
+        let (writer, guard) = tracing_appender::non_blocking(file_appender);
+
+        fmt()
+            .with_writer(writer)
+            .with_env_filter(filter)
+            .with_target(true)
+            .with_line_number(true)
+            .init();
+
+        Some(guard)
+    } else {
+        fmt()
+            .with_env_filter(filter)
+            .with_target(true)
+            .with_line_number(true)
+            .init();
+
+        None
+    }
 }
 
 fn cleanup_old_logs(dir: &Path) {
