@@ -9,6 +9,11 @@ use std::sync::Mutex;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{error, info, warn};
 
+#[cfg(feature = "notifications")]
+use mimi_ime::config::InputMode;
+#[cfg(feature = "notifications")]
+use mimi_ime::notification;
+
 fn acquire_instance_lock() -> std::fs::File {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR")
         .expect("XDG_RUNTIME_DIR not set — không có chỗ cho runtime files");
@@ -77,9 +82,33 @@ async fn main() {
                 TrayMessage::ModeChanged(mode) => {
                     info!("Mode changed to: {:?}", mode);
                     app_state_tray.lock().unwrap().current_mode = mode;
+
                     let handle = tray_handle_msg.lock().unwrap().clone();
                     if let Some(handle) = handle {
                         handle.update(|tray| tray.current_mode = mode).await;
+                    }
+
+                    #[cfg(feature = "notifications")]
+                    {
+                        let mode_name = match mode {
+                            InputMode::Vni => "Vietnamese Vni",
+                            InputMode::Telex => "Vietnamese Telex",
+                            InputMode::English => "English",
+                        };
+
+                        let enable_notification = {
+                            app_state_tray
+                                .lock()
+                                .unwrap()
+                                .enable_mode_changed_notification
+                        };
+
+                        if enable_notification
+                            && let Err(error) =
+                                notification::desktop::notify("Input mode changed", mode_name).await
+                        {
+                            warn!("Failed to send desktop notification: {}", error);
+                        }
                     }
                 }
             }

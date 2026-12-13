@@ -2,6 +2,7 @@
 , stdenv ? pkgs.stdenv
 , lib ? stdenv.lib
 , rustPlatform ? pkgs.rustPlatform
+, enableNotifications ? true
 }:
 
 rustPlatform.buildRustPackage {
@@ -11,20 +12,19 @@ rustPlatform.buildRustPackage {
   src = ../.;
   nativeBuildInputs = [
     pkgs.pkg-config
-    pkgs.autoPatchelfHook
     pkgs.makeWrapper
   ];
   buildInputs = [
     pkgs.wayland
     pkgs.libxkbcommon
-    pkgs.vulkan-loader
     pkgs.stdenv.cc.cc.lib
   ];
+
+  buildNoDefaultFeatures = !enableNotifications;
 
   runtimeDependencies = [
     pkgs.wayland
     pkgs.libxkbcommon
-    pkgs.vulkan-loader
   ];
 
   cargoLock = {
@@ -36,7 +36,6 @@ rustPlatform.buildRustPackage {
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [
         pkgs.wayland
         pkgs.libxkbcommon
-        pkgs.vulkan-loader
       ]}
 
     install -Dm644 images/mimi-ime-icon1.svg \

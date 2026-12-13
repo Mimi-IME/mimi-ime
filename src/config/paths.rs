@@ -49,6 +49,7 @@ pub fn init_dir() {
 
 fn init_config() {
     let path = config_path();
+
     if !path.exists() {
         let default_config = r#"[input]
 mode = "English" # Options: English, Vni, Telex
@@ -58,7 +59,11 @@ enable_telex = true
 [ui]
 theme = "System"
 hotkey = "ctrl+space"
+
+[notification]
+enable_mode_changed = true
 "#;
+
         std::fs::write(&path, default_config).expect("Failed to write config file");
     }
 }
