@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
 use tracing::{debug, warn};
 use wayland_client::protocol::wl_keyboard::KeyState;
-use wayland_client::{QueueHandle, WEnum, protocol::wl_seat};
+use wayland_client::{
+    QueueHandle, WEnum,
+    protocol::{wl_compositor::WlCompositor, wl_seat, wl_shm::WlShm},
+};
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
     ChangeCause, ContentHint, ContentPurpose,
 };
@@ -12,7 +15,15 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use xkbcommon::xkb;
 
-use crate::{config::GlobalAppState, systray::tray::TrayCommand};
+use crate::popup::{PopupRenderer, PopupSurface};
+
+use crate::{
+    candidate::{CandidateEngine, CandidateState},
+    config::GlobalAppState,
+    systray::tray::TrayCommand,
+};
+
+const MAX_CANDIDATES: usize = 8;
 
 #[derive(Debug)]
 pub enum PendingOp<'a> {
@@ -60,6 +71,8 @@ pub fn log_pending(state: &InputMethodState, op: PendingOp) {
 
 pub struct InputMethodState {
     pub seat: Option<wl_seat::WlSeat>,
+    pub compositor: Option<WlCompositor>,
+    pub shm: Option<WlShm>,
     pub im_manager: Option<ZwpInputMethodManagerV2>,
     pub input_method: Option<ZwpInputMethodV2>,
     pub keyboard_grab: Option<ZwpInputMethodKeyboardGrabV2>,
@@ -91,6 +104,13 @@ pub struct InputMethodState {
     pub surrounding_initialized: bool,
     pub pending_forward_keys: Vec<(u32, u32, WEnum<KeyState>)>,
     pub pending_forward_deadline: Option<std::time::Instant>,
+
+    /// Current suggestions. The popup renderer can read this state later.
+    pub candidate_state: CandidateState,
+    candidate_engine: Option<Arc<CandidateEngine>>,
+    pub popup_renderer: PopupRenderer,
+    pub popup_surface: Option<PopupSurface>,
+    pub ime_active: bool,
 }
 
 impl InputMethodState {
@@ -100,6 +120,8 @@ impl InputMethodState {
     ) -> Self {
         Self {
             seat: None,
+            compositor: None,
+            shm: None,
             im_manager: None,
             input_method: None,
             keyboard_grab: None,
@@ -131,7 +153,100 @@ impl InputMethodState {
             surrounding_initialized: false,
             pending_forward_keys: Vec::new(),
             pending_forward_deadline: None,
+            candidate_state: CandidateState::default(),
+            candidate_engine: None,
+            popup_renderer: PopupRenderer::new(),
+            popup_surface: None,
+            ime_active: false,
         }
+    }
+
+    /// Install the engine once during application startup.
+    pub fn set_candidate_engine(&mut self, engine: Arc<CandidateEngine>) {
+        self.candidate_engine = Some(engine);
+        self.refresh_candidates();
+    }
+
+    /// Recompute suggestions from the transformed Vietnamese preedit.
+    pub fn refresh_candidates(&mut self) {
+        let preedit = self.get_preedit();
+        let candidates = self
+            .candidate_engine
+            .as_ref()
+            .map(|engine| engine.suggest(&preedit, MAX_CANDIDATES))
+            .unwrap_or_default();
+
+        self.candidate_state.set_candidates(candidates);
+        self.update_popup_surface();
+    }
+
+    /// Create the compositor-managed popup lazily, after input-method activation,
+    /// then send the latest candidates to its renderer.
+    pub fn update_popup_surface(&mut self) {
+        if !self.ime_active {
+            return;
+        }
+        let Some(qh) = self.queue_handle.clone() else {
+            return;
+        };
+
+        if self.popup_surface.is_none()
+            && let (Some(compositor), Some(shm), Some(input_method)) =
+                (&self.compositor, &self.shm, &self.input_method)
+        {
+            match PopupSurface::new(compositor, shm, input_method, &qh) {
+                Ok(popup) => {
+                    debug!("Created zwp_input_popup_surface_v2");
+                    self.popup_surface = Some(popup);
+                }
+                Err(error) => warn!("Could not create candidate popup surface: {error}"),
+            }
+        }
+
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.update(&self.candidate_state, &mut self.popup_renderer, &qh);
+        }
+    }
+
+    pub fn popup_frame_done(&mut self, callback_id: u64, qh: &QueueHandle<InputMethodState>) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.on_frame(callback_id, &mut self.popup_renderer, qh);
+        }
+    }
+
+    pub fn popup_buffer_released(&mut self, index: usize, qh: &QueueHandle<InputMethodState>) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.on_buffer_release(index, &mut self.popup_renderer, qh);
+        }
+    }
+
+    /// Detach the popup on deactivation while preserving its protocol role.
+    /// The compositor will show the same input-popup surface again on activate.
+    pub fn hide_popup_surface(&mut self) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.hide_immediately();
+        }
+    }
+
+    /// Destroy the popup role before the underlying wl_surface.
+    pub fn destroy_popup_surface(&mut self) {
+        if let Some(popup) = self.popup_surface.take() {
+            popup.destroy();
+            debug!("Destroyed zwp_input_popup_surface_v2");
+        }
+    }
+
+    /// Return the user's explicitly chosen suggestion, otherwise preserve
+    /// the text they actually typed. Merely displaying the first suggestion
+    /// must not silently autocomplete the composition.
+    pub fn get_commit_text(&self) -> String {
+        if self.candidate_state.manually_selected()
+            && let Some(candidate) = self.candidate_state.selected()
+        {
+            return candidate.text.clone();
+        }
+
+        self.get_preedit()
     }
 
     pub fn get_preedit(&self) -> String {
@@ -167,5 +282,7 @@ impl InputMethodState {
             log_pending(self, PendingOp::Clear(reason));
             self.pending_chars.clear();
         }
+        self.candidate_state.clear();
+        self.update_popup_surface();
     }
 }

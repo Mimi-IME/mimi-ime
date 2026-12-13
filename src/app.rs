@@ -1,9 +1,21 @@
+use std::{io, path::Path, sync::Arc};
+
 use tracing::info;
 
 use crate::{
+    candidate::CandidateEngine,
     config::{GlobalAppState, set_app_config},
     systray::tray::TrayCommand,
 };
+
+/// Load the Vietnamese candidate dictionary once during startup.
+///
+/// The caller should pass the path resolved by MimiIME's config/data path
+/// helpers, then install the returned engine with
+/// `InputMethodState::set_candidate_engine`.
+pub fn load_candidate_engine(path: impl AsRef<Path>) -> io::Result<Arc<CandidateEngine>> {
+    CandidateEngine::load(path).map(Arc::new)
+}
 
 pub fn handle_tray_command(command: TrayCommand, state: &mut GlobalAppState) {
     match command {

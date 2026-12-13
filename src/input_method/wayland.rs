@@ -1,23 +1,34 @@
 use polling::{Event, Events, Poller};
 use std::os::fd::AsFd;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tracing::{debug, error, info, warn};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
     globals::{GlobalListContents, registry_queue_init},
-    protocol::{wl_registry, wl_seat},
+    protocol::{
+        wl_buffer::{self, WlBuffer},
+        wl_callback::{self, WlCallback},
+        wl_compositor::{self, WlCompositor},
+        wl_registry, wl_seat,
+        wl_shm::{self, WlShm},
+        wl_shm_pool::WlShmPool,
+        wl_surface::{self, WlSurface},
+    },
 };
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::ChangeCause;
 use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_keyboard_grab_v2::{self, ZwpInputMethodKeyboardGrabV2},
     zwp_input_method_manager_v2::{self, ZwpInputMethodManagerV2},
     zwp_input_method_v2::{self, ZwpInputMethodV2},
+    zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
 };
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
     zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
     zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
 };
 
+use crate::candidate::CandidateEngine;
 use crate::config::GlobalAppState;
 use crate::input_method::keyboard::{forward_key, handle_keyboard_event};
 use crate::input_method::state::{InputMethodState, PendingOp, log_pending};
@@ -42,6 +53,13 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for InputMethodState 
                 "wl_seat" => {
                     state.seat =
                         Some(registry.bind::<wl_seat::WlSeat, _, _>(name, version.min(7), qh, ()));
+                }
+                "wl_compositor" => {
+                    state.compositor =
+                        Some(registry.bind::<WlCompositor, _, _>(name, version.min(4), qh, ()));
+                }
+                "wl_shm" => {
+                    state.shm = Some(registry.bind::<WlShm, _, _>(name, version.min(1), qh, ()));
                 }
                 "zwp_input_method_manager_v2" => {
                     state.im_manager =
@@ -88,6 +106,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
     ) {
         match event {
             zwp_input_method_v2::Event::Activate => {
+                state.ime_active = true;
                 info!(
                     "IME Activated: pending_chars={} queued_keys={} own_commits={} serial={}",
                     state.pending_chars.len(),
@@ -98,11 +117,14 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                 debug!("IME Activated");
                 log_pending(state, PendingOp::Observe("activate"));
                 state.keyboard_grab = Some(im.grab_keyboard(qh, ()));
+                state.refresh_candidates();
                 state.surrounding_initialized = false;
                 state.pending_forward_keys.clear();
                 state.pending_forward_deadline = None;
             }
             zwp_input_method_v2::Event::Deactivate => {
+                state.ime_active = false;
+                state.hide_popup_surface();
                 info!(
                     "IME Deactivated: pending_chars={} queued_keys={} own_commits={} serial={}",
                     state.pending_chars.len(),
@@ -115,13 +137,13 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                     kb.release();
                 }
                 if !state.pending_chars.is_empty() {
-                    let text = state.get_preedit();
+                    let text = state.get_commit_text();
                     im.set_preedit_string(String::new(), 0, 0);
                     im.commit_string(text);
                     state.im_commit();
                     state.pending_commit = false;
-                    state.clear_pending("deactivate");
                 }
+                state.clear_pending("deactivate");
                 state.pending_forward_keys.clear();
                 state.pending_forward_deadline = None;
             }
@@ -181,6 +203,8 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                 }
             }
             zwp_input_method_v2::Event::Unavailable => {
+                state.ime_active = false;
+                state.destroy_popup_surface();
                 warn!("Input method unavailable (seat taken by another IME?)");
                 if let Some(kb) = state.keyboard_grab.take() {
                     kb.release();
@@ -272,6 +296,98 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for InputMethodState {
     }
 }
 
+impl Dispatch<WlCompositor, ()> for InputMethodState {
+    fn event(
+        _: &mut Self,
+        _: &WlCompositor,
+        _: wl_compositor::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShm, ()> for InputMethodState {
+    fn event(
+        _: &mut Self,
+        _: &WlShm,
+        _: wl_shm::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShmPool, ()> for InputMethodState {
+    fn event(
+        _: &mut Self,
+        _: &WlShmPool,
+        _: wayland_client::protocol::wl_shm_pool::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlSurface, ()> for InputMethodState {
+    fn event(
+        _: &mut Self,
+        _: &WlSurface,
+        _: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlBuffer, usize> for InputMethodState {
+    fn event(
+        state: &mut Self,
+        _: &WlBuffer,
+        event: wl_buffer::Event,
+        index: &usize,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            state.popup_buffer_released(*index, qh);
+        }
+    }
+}
+
+impl Dispatch<WlCallback, u64> for InputMethodState {
+    fn event(
+        state: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        callback_id: &u64,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.popup_frame_done(*callback_id, qh);
+        }
+    }
+}
+
+impl Dispatch<ZwpInputPopupSurfaceV2, ()> for InputMethodState {
+    fn event(
+        _: &mut Self,
+        _: &ZwpInputPopupSurfaceV2,
+        _: wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_popup_surface_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // The compositor owns popup placement. text_input_rectangle is a
+        // positioning hint/event; this IME does not need to reposition itself.
+    }
+}
+
 impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for InputMethodState {
     fn event(
         _: &mut Self,
@@ -296,12 +412,44 @@ impl Dispatch<ZwpVirtualKeyboardV1, ()> for InputMethodState {
     }
 }
 
+const DEFAULT_VIETNAMESE_DICTIONARY: &str = "data/dictionaries/Viet22K.txt";
+const DICTIONARY_PATH_ENV: &str = "MIMIIME_VIETNAMESE_DICTIONARY";
+
 pub fn start_input_method(
     app_state: Arc<Mutex<GlobalAppState>>,
     notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Load once before entering the reconnect loop. A compositor reconnect must
+    // not force MimiIME to parse and rebuild the dictionary again.
+    let dictionary_path = std::env::var_os(DICTIONARY_PATH_ENV)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_VIETNAMESE_DICTIONARY));
+
+    let candidate_engine = match crate::app::load_candidate_engine(&dictionary_path) {
+        Ok(engine) => {
+            info!(
+                "Vietnamese candidate dictionary loaded: {} entries from {}",
+                engine.dictionary_len(),
+                dictionary_path.display()
+            );
+            Some(engine)
+        }
+        Err(error) => {
+            warn!(
+                "Vietnamese candidate dictionary unavailable at {}: {}. IME will run without suggestions.",
+                dictionary_path.display(),
+                error
+            );
+            None
+        }
+    };
+
     loop {
-        match try_connect(app_state.clone(), notifier.clone()) {
+        match try_connect(
+            app_state.clone(),
+            notifier.clone(),
+            candidate_engine.clone(),
+        ) {
             Ok(()) => {
                 warn!("Wayland connection lost, reconnecting...");
             }
@@ -316,11 +464,15 @@ pub fn start_input_method(
 fn try_connect(
     app_state: Arc<Mutex<GlobalAppState>>,
     notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
+    candidate_engine: Option<Arc<CandidateEngine>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, mut event_queue) = registry_queue_init::<InputMethodState>(&conn)?;
     let qh = event_queue.handle();
     let mut state = InputMethodState::new(app_state, notifier);
+    if let Some(engine) = candidate_engine {
+        state.set_candidate_engine(engine);
+    }
 
     state.queue_handle = Some(qh.clone());
 
@@ -333,6 +485,22 @@ fn try_connect(
                     state.seat = Some(globals.registry().bind::<wl_seat::WlSeat, _, _>(
                         global.name,
                         global.version.min(7),
+                        &qh,
+                        (),
+                    ));
+                }
+                "wl_compositor" => {
+                    state.compositor = Some(globals.registry().bind::<WlCompositor, _, _>(
+                        global.name,
+                        global.version.min(4),
+                        &qh,
+                        (),
+                    ));
+                }
+                "wl_shm" => {
+                    state.shm = Some(globals.registry().bind::<WlShm, _, _>(
+                        global.name,
+                        global.version.min(1),
                         &qh,
                         (),
                     ));
@@ -413,6 +581,9 @@ fn try_connect(
 
     // Cleanup
     info!("Cleaning up Wayland objects");
+    state.ime_active = false;
+    state.candidate_state.clear();
+    state.destroy_popup_surface();
     if let Some(kb) = state.keyboard_grab.take() {
         debug!("Releasing keyboard grab");
         kb.release();
