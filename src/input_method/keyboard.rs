@@ -365,17 +365,9 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
     handle_char(state, time, ch, key, key_state);
 }
 
-pub fn forward_key(
-    state: &mut InputMethodState,
-    time: u32,
-    key: u32,
-    key_state: WEnum<KeyState>,
-) {
+pub fn forward_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnum<KeyState>) {
     let is_return = state.xkb_state.as_ref().is_some_and(|xkb_state| {
-        xkb_state
-            .key_get_one_sym(xkb::Keycode::new(key + 8))
-            .raw()
-            == xkb::keysyms::KEY_Return
+        xkb_state.key_get_one_sym(xkb::Keycode::new(key + 8)).raw() == xkb::keysyms::KEY_Return
     });
 
     if let Some(vk) = &state.virtual_keyboard {
@@ -397,7 +389,10 @@ pub fn forward_key(
         }
         vk.key(time, key, state_val);
     } else if is_return {
-        warn!("ENTER not forwarded: virtual_keyboard is None (key={})", key);
+        warn!(
+            "ENTER not forwarded: virtual_keyboard is None (key={})",
+            key
+        );
     }
 }
 
