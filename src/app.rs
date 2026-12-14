@@ -1,7 +1,7 @@
 use tracing::info;
 
 use crate::{
-    config::{GlobalAppState, set_app_config},
+    config::{AppSettings, GlobalAppState, set_app_config},
     systray::tray::TrayCommand,
 };
 
@@ -28,15 +28,16 @@ pub fn handle_tray_command(command: TrayCommand, state: &mut GlobalAppState) {
                 return;
             }
 
-            set_app_config(
+            set_app_config(AppSettings {
                 mode,
-                state.theme,
-                &state.hotkey,
-                state.enable_telex,
-                state.enable_vni,
-                state.enable_auto_commit,
-                state.auto_commit_delay_ms,
-            );
+                theme: state.theme,
+                hotkey: &state.hotkey,
+                enable_telex: state.enable_telex,
+                enable_vni: state.enable_vni,
+                enable_auto_commit: state.enable_auto_commit,
+                auto_commit_delay_ms: state.auto_commit_delay_ms,
+                enable_text_suggestion: state.enable_text_suggestion,
+            });
 
             state.current_mode = mode;
 
