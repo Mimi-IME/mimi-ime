@@ -38,6 +38,7 @@ echo "Building ${PACKAGE_NAME} ${VERSION} for ${ARCH}..."
 # Validate input files
 for file in \
     "$BUILD_DIR/package/control" \
+    "$BUILD_DIR/package/mimi-ime.desktop" \
     "data/dictionaries/Viet22K.txt" \
     "images/mimi-ime-icon1.svg"
 do
@@ -60,7 +61,8 @@ mkdir -p \
     "$PKG_DIR/usr/lib/mimi-ime" \
     "$PKG_DIR/usr/bin" \
     "$PKG_DIR/usr/share/dictionaries" \
-    "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
+    "$PKG_DIR/usr/share/icons/hicolor/scalable/apps" \
+    "$PKG_DIR/usr/share/applications"
 
 # Binary
 install -m755 target/release/mimi-ime \
@@ -73,6 +75,10 @@ install -m644 data/dictionaries/Viet22K.txt \
 # Icon
 install -m644 images/mimi-ime-icon1.svg \
     "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/mimi-ime.svg"
+
+# Desktop Entry
+install -m644 "$BUILD_DIR/package/mimi-ime.desktop" \
+    "$PKG_DIR/usr/share/applications/mimi-ime.desktop"
 
 # Launcher wrapper
 cat > "$PKG_DIR/usr/bin/mimi-ime" <<'EOF'
