@@ -1,0 +1,55 @@
+name: Build
+run-name: Build by ${{ github.actor }}
+
+on:
+  push:
+    branches:
+      - "*"
+  pull_request:
+    branches:
+      - "*"
+
+jobs:
+  build:
+    name: Build (${{ matrix.features.name }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: No default features
+            args: --no-default-features
+          - name: Notifications
+            args: --features notifications
+          - name: Text suggestion
+            args: --no-default-features --features text-suggestion
+          - name: All features
+            args: --all-features
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Cache cargo registry
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}-${{ matrix.features.name }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-build-
+
+      - name: Check compilation
+        run: nix develop --command cargo check ${{ matrix.features.args }}
+
+      - name: Build release
+        run: nix develop --command cargo build --release ${{ matrix.features.args }}
