@@ -11,7 +11,6 @@ use xkbcommon::xkb;
 use crate::config::InputMode;
 use crate::input_method::state::{InputMethodState, PendingOp, log_pending};
 
-const IDLE_COMMIT_MS: u128 = 1000;
 const FORWARD_TIMEOUT_MS: u64 = 50;
 
 #[cfg(feature = "text-suggestion")]
@@ -47,13 +46,20 @@ pub fn tick_pending_forward(state: &mut InputMethodState) {
 }
 
 pub fn tick_idle_commit(state: &mut InputMethodState) {
-    if state.pending_chars.is_empty() {
+    let (enabled, delay_ms) = {
+        let app_state = state.app_state.lock().unwrap();
+        (app_state.enable_auto_commit, app_state.auto_commit_delay_ms)
+    };
+
+    if !enabled || state.pending_chars.is_empty() {
         return;
     }
+
     let Some(last) = state.last_key_event_at else {
         return;
     };
-    if last.elapsed() < std::time::Duration::from_millis(IDLE_COMMIT_MS as u64) {
+
+    if last.elapsed() < std::time::Duration::from_millis(delay_ms) {
         return;
     }
 
@@ -63,14 +69,15 @@ pub fn tick_idle_commit(state: &mut InputMethodState) {
     );
 
     let text = state.get_commit_text();
+
     if let Some(im) = &state.input_method {
         im.set_preedit_string(String::new(), 0, 0);
         log_pending(state, PendingOp::Commit(&text));
         im.commit_string(text);
     }
+
     state.im_commit();
     state.clear_pending("idle_commit");
-
     state.last_key_event_at = None;
 }
 
