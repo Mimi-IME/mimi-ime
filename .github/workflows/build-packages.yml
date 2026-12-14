@@ -28,7 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Install dependencies
         run: |
@@ -39,14 +40,25 @@ jobs:
             libwayland-dev \
             libxkbcommon-dev
 
-      - name: Build package
-        run: ./build/ubuntu/build.sh
+      - name: Build
+        run: |
+          cargo build --release --locked \
+            --no-default-features \
+            --features notifications,text-suggestion
 
-      - name: Upload artifact
+      - name: Inspect binary
+        run: |
+          rustc --version
+          cargo --version
+          file target/release/mimi-ime
+          ldd target/release/mimi-ime
+
+      - name: Upload binary
         uses: actions/upload-artifact@v6
         with:
           name: mimi-ime-ubuntu-amd64
-          path: dist/*.deb
+          path: target/release/mimi-ime
+          if-no-files-found: error
 
   release:
     name: Publish Release
