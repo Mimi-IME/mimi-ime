@@ -9,5 +9,5 @@ pub mod state;
 pub use input_mode::InputMode;
 pub use logging::init_logging;
 pub use paths::init_dir;
-pub use settings::{get_app_config, set_app_config};
+pub use settings::{AppSettings, get_app_config, set_app_config};
 pub use state::{GlobalAppState, ThemeMode};

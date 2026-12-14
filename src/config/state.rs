@@ -20,6 +20,7 @@ pub struct GlobalAppState {
     pub enable_mode_changed_notification: bool,
     pub enable_auto_commit: bool,
     pub auto_commit_delay_ms: u64,
+    pub enable_text_suggestion: bool,
 }
 
 impl GlobalAppState {

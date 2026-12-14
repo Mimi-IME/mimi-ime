@@ -185,6 +185,14 @@ impl InputMethodState {
     /// Recompute suggestions from the transformed Vietnamese preedit.
     #[cfg(feature = "text-suggestion")]
     pub fn refresh_candidates(&mut self) {
+        let enabled = self.app_state.lock().unwrap().enable_text_suggestion;
+
+        if !enabled {
+            self.candidate_state.clear();
+            self.hide_popup_surface();
+            return;
+        }
+
         let preedit = self.get_preedit();
         let candidates = self
             .candidate_engine
@@ -263,7 +271,10 @@ impl InputMethodState {
     pub fn get_commit_text(&self) -> String {
         #[cfg(feature = "text-suggestion")]
         {
-            if self.candidate_state.manually_selected()
+            let enabled = self.app_state.lock().unwrap().enable_text_suggestion;
+
+            if enabled
+                && self.candidate_state.manually_selected()
                 && let Some(candidate) = self.candidate_state.selected()
             {
                 return candidate.text.clone();

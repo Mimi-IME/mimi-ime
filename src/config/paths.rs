@@ -57,6 +57,7 @@ enable_vni = true
 enable_telex = true
 enable_auto_commit = true
 auto_commit_delay_ms = 1000
+enable_text_suggestion = true
 
 [ui]
 theme = "System"
