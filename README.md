@@ -7,9 +7,7 @@ Mimi IME sẽ tuân theo chuẩn của Wayland nên hiện sẽ chỉ có duy nh
 race condition, làm hỏng tiếng trình gõ text của bạn và sẽ cố gắng nhẹ nhất có thể.
 
 **Lưu ý:** Hiện Mimi IME chỉ hỗ trợ build package từ nix flake cài đặt thành home-manager hay NixOS
-service. Nếu bạn muốn hỗ trợ trên distro của bạn, mình sẽ không chịu trách nhiệm cho việc đó. Giải
-pháp còn lại bạn cài đặt từ mã nguồn hoặc tự bạn đóng gói nó cho distro của bạn lại. Vì sao lại thế
-hãy xem thêm ở [FAQ](./docs/faq.md).
+service. Sẽ biên dịch từ nguồn không có binary cache. Trong tương lai gần sẽ có hỗ trợ vài gói phần mềm cho 1 vài distro khác. Bạn có thể đọc thêm ở [FAQ](./docs/faq.md).
 
 ## Hỗ trợ
 
@@ -36,30 +34,13 @@ Các tính năng cơ bản đã được hoàn thành.
 - [x] Cải thiện xử lý các sự kiện của bàn phím và phím tắt
 - [x] Tài liệu giải thích chi tiết của dự án
 - [x] Sử dụng config file
+- [x] Text suggestion 
 
 ## Hỗ trợ các Desktop Environment và compositor sau
 
-Lưu ý: Hãy tìm hiểu kỹ distro của bạn xài Desktop Environment hay compositor nào mặc định.
+Lưu ý: Hãy tìm hiểu kỹ distro của bạn xài Desktop Environment hay compositor nào mặc định. Và để tránh tài liệu không đúng hãy tham khảo thêm ở đường dẫn sau.
 
-|DE/compositor|Sử dụng được Mimi-IME|
-|-|-|
-|COSMIC| ✅Có|
-|GameScope (SteamOS)| ❌Không|
-|KWin (Plasma) | ❌Không|
-|Hyprland|✅Có|
-|Jay|✅Có|
-|Labwc|✅Có|
-|Louvre | ❌ Không|
-|Mir|✅Có|
-|Muffin (Cinnamon) | ❌Không|
-|Mutter (GNOME) | ❌Không|
-|niri|✅Có|
-|phoc|✅Có|
-|river|✅Có|
-|sway|✅Có|
-|Treeland (Deepin)|✅Có|
-|Wayfire | ❌Không|
-|Western | ❌Không|
+[Input method v2 support compositor link] (https://wayland.app/protocols/input-method-unstable-v2#compositor-support)
 
 Nếu bạn cảm thấy chưa đủ có thể đề xuất tính năng mới thông qua báo cáo lỗi. Tuy nhiên, dự án
 cũng sẽ có những định kiến riêng hy vọng bạn thông cảm nếu tính năng bạn đề xuất không phù hợp

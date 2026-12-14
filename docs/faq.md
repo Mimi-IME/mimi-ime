@@ -2,12 +2,7 @@
 
 ## Mimi IME có hỗ trợ distro ABCXYZ của mình không?
 
-Câu hỏi đặt ra không phải Mimi IME có hỗ trợ hay không mà là bạn có muốn nó trên distro của mình hay không? Không có bữa trưa nào miễn phí
-cả. Mình không thích giải pháp developers tự cung cấp repo riêng trong khi phần mềm họ là mã nguồn mở và không để các maintainer của distro
-khác đóng gói. Về mặt căn bản nếu ai muốn có đóng góp CI tự build gói deb hay rpm mình có thể tạm chấp nhận nếu họ đóng góp nhưng mình sẽ
-không cam kết duy trì nó vì mình không có hứng thú với distro nào khác ngoài Nix/NixOS. Động lực tốt nhất của mình nằm trong dự án không
-nên nằm trong distro và quy trình đóng gói distro đó. Hãy khuyến khích mỗi người thành 1 maintainer của riêng hệ sinh thái họ yêu thích và
-đóng góp cho nó. Cảm ơn! ❤️
+Câu hỏi đặt ra không phải Mimi IME có hỗ trợ hay không mà là bạn có muốn nó trên distro của mình hay không? Không có bữa trưa nào miễn phí cả. Mình không thích giải pháp developers tự cung cấp repo riêng trong khi phần mềm họ là mã nguồn mở và không để các maintainer của distro khác đóng gói. Về mặt căn bản hiện tại mình hoặc nếu ai muốn có đóng góp CI tự build gói deb hay rpm mình có thể tạm chấp nhận nhưng nó sẽ không có tự động cập nhập như mọi người vẫn nghĩ, mọi người sẽ phải cập nhập phần mềm thủ công. Nếu có thể hãy cố gắng đưa nó lên repo của Linux distro bạn yêu thích nhưng mình sẽ không cam kết duy trì lâu dài nó vì mình không có hứng thú với distro nào khác ngoài Nix/NixOS. Động lực tốt nhất của mình nằm trong dự án không nên nằm trong distro và quy trình đóng gói distro đó. Hãy khuyến khích mỗi người thành 1 maintainer của riêng hệ sinh thái họ yêu thích và đóng góp cho nó. Cảm ơn! ❤️
 
 ## Tại sao đang gõ password trên terminal hay ABCXYZ app nó hiển thị text?
 
@@ -44,9 +39,7 @@ Developer IME độc lập không có đủ nguồn lực làm vậy.
 Lý do GNOME/KDE đưa ra là protocol chưa ổn định — nhưng protocol không ổn định vì ít người implement,
 ít người implement vì DE lớn không dùng. Vòng lặp con gà và quả trứng hoàn hảo.
 
-Nếu GNOME/KDE không implement input_method_v2 thì Mimi-IME cũng sẽ không support họ trong tương lai gần
-— đơn giản vậy thôi. Muốn dùng Mimi-IME thì đổi sang compositor hỗ trợ chuẩn Wayland như Niri, Sway, Hyprland có hỗ
-trợ input-method-unstable-v2.
+Nếu GNOME/KDE không implement input_method_v2 thì Mimi-IME cũng sẽ không support họ trong tương lai gần, đơn giản vậy thôi. Muốn dùng Mimi-IME thì đổi sang compositor hỗ trợ chuẩn Wayland như Niri, Sway, Hyprland có hỗ trợ input-method-unstable-v2.
 
 Chính vì vậy các dự án bộ gõ khác bọc fcitx5 hay ibus không phải là bỏ xó chỉ là với cá nhân mình dự án Mimi IME
 giảm tải 1 đống phụ thuộc vào GTK/QT chỉ tập trung cho các WM khác thôi.
@@ -67,7 +60,6 @@ của dự án bạn đang sử dụng.
 
 ## Được sử dụng AI để code chứ?
 
-Được và dự án này mình cũng xài AI để code. Thứ duy nhất mình quan tâm đó là nó phải hợp lý đúng logic code ít nhất cũng phải dễ hiểu
-không được tào lao nếu nó không biên dịch được. Nếu PR bạn quá rác thì ít nhất hãy làm sao cho nó hoạt động. Còn nếu bạn chỉ trích AI slop
-xin lỗi bạn có quyền tạo dự án mới và đọc các tiêu chuẩn để dành nhiều thời gian hơn cho dự án của bạn. Mình không quan tâm miễn sao mình
-có thể gõ tiếng Việt.
+Được và dự án này mình cũng xài AI để code. Thứ duy nhất mình quan tâm đó là nó phải hợp lý đúng logic code ít nhất cũng phải dễ hiểu không được tào lao nếu nó không biên dịch được. Nếu PR bạn quá rác thì ít nhất hãy làm sao cho nó hoạt động. Còn nếu bạn chỉ trích AI slop xin lỗi bạn có quyền tạo dự án mới và đọc các tiêu chuẩn để dành nhiều thời gian hơn cho dự án của bạn. Mình không quan tâm miễn sao mình có thể gõ tiếng Việt.
+
+Sẽ tốt hơn trong tương lai gần có 1 vài bộ quy chuẩn chung CODE OF CONDUCT và CONTRIBUTING.
