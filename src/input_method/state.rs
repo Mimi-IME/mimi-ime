@@ -14,6 +14,17 @@ use xkbcommon::xkb;
 
 use crate::{config::GlobalAppState, systray::tray::TrayCommand};
 
+#[cfg(feature = "text-suggestion")]
+use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
+
+#[cfg(feature = "text-suggestion")]
+use crate::candidate::{CandidateEngine, CandidateState};
+#[cfg(feature = "text-suggestion")]
+use crate::popup::{PopupRenderer, PopupSurface};
+
+#[cfg(feature = "text-suggestion")]
+const MAX_CANDIDATES: usize = 8;
+
 #[derive(Debug)]
 pub enum PendingOp<'a> {
     Push(&'a str),
@@ -91,6 +102,22 @@ pub struct InputMethodState {
     pub surrounding_initialized: bool,
     pub pending_forward_keys: Vec<(u32, u32, WEnum<KeyState>)>,
     pub pending_forward_deadline: Option<std::time::Instant>,
+    pub ime_active: bool,
+
+    #[cfg(feature = "text-suggestion")]
+    pub compositor: Option<WlCompositor>,
+    #[cfg(feature = "text-suggestion")]
+    pub shm: Option<WlShm>,
+
+    /// Current suggestions. The popup renderer can read this state later.
+    #[cfg(feature = "text-suggestion")]
+    pub candidate_state: CandidateState,
+    #[cfg(feature = "text-suggestion")]
+    candidate_engine: Option<Arc<CandidateEngine>>,
+    #[cfg(feature = "text-suggestion")]
+    pub popup_renderer: PopupRenderer,
+    #[cfg(feature = "text-suggestion")]
+    pub popup_surface: Option<PopupSurface>,
 }
 
 impl InputMethodState {
@@ -131,7 +158,119 @@ impl InputMethodState {
             surrounding_initialized: false,
             pending_forward_keys: Vec::new(),
             pending_forward_deadline: None,
+            ime_active: false,
+
+            #[cfg(feature = "text-suggestion")]
+            compositor: None,
+            #[cfg(feature = "text-suggestion")]
+            shm: None,
+            #[cfg(feature = "text-suggestion")]
+            candidate_state: CandidateState::default(),
+            #[cfg(feature = "text-suggestion")]
+            candidate_engine: None,
+            #[cfg(feature = "text-suggestion")]
+            popup_renderer: PopupRenderer::new(),
+            #[cfg(feature = "text-suggestion")]
+            popup_surface: None,
         }
+    }
+
+    /// Install the engine once during application startup.
+    #[cfg(feature = "text-suggestion")]
+    pub fn set_candidate_engine(&mut self, engine: Arc<CandidateEngine>) {
+        self.candidate_engine = Some(engine);
+        self.refresh_candidates();
+    }
+
+    /// Recompute suggestions from the transformed Vietnamese preedit.
+    #[cfg(feature = "text-suggestion")]
+    pub fn refresh_candidates(&mut self) {
+        let preedit = self.get_preedit();
+        let candidates = self
+            .candidate_engine
+            .as_ref()
+            .map(|engine| engine.suggest(&preedit, MAX_CANDIDATES))
+            .unwrap_or_default();
+
+        self.candidate_state.set_candidates(candidates);
+        self.update_popup_surface();
+    }
+
+    /// Create the compositor-managed popup lazily, after input-method activation,
+    /// then send the latest candidates to its renderer.
+    #[cfg(feature = "text-suggestion")]
+    pub fn update_popup_surface(&mut self) {
+        if !self.ime_active {
+            return;
+        }
+        let Some(qh) = self.queue_handle.clone() else {
+            return;
+        };
+
+        if self.popup_surface.is_none()
+            && let (Some(compositor), Some(shm), Some(input_method)) =
+                (&self.compositor, &self.shm, &self.input_method)
+        {
+            match PopupSurface::new(compositor, shm, input_method, &qh) {
+                Ok(popup) => {
+                    debug!("Created zwp_input_popup_surface_v2");
+                    self.popup_surface = Some(popup);
+                }
+                Err(error) => warn!("Could not create candidate popup surface: {error}"),
+            }
+        }
+
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.update(&self.candidate_state, &mut self.popup_renderer, &qh);
+        }
+    }
+
+    #[cfg(feature = "text-suggestion")]
+    pub fn popup_frame_done(&mut self, callback_id: u64, qh: &QueueHandle<InputMethodState>) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.on_frame(callback_id, &mut self.popup_renderer, qh);
+        }
+    }
+
+    #[cfg(feature = "text-suggestion")]
+    pub fn popup_buffer_released(&mut self, index: usize, qh: &QueueHandle<InputMethodState>) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.on_buffer_release(index, &mut self.popup_renderer, qh);
+        }
+    }
+
+    /// Detach the popup on deactivation while preserving its protocol role.
+    /// The compositor will show the same input-popup surface again on activate.
+    #[cfg(feature = "text-suggestion")]
+    pub fn hide_popup_surface(&mut self) {
+        if let Some(popup) = self.popup_surface.as_mut() {
+            popup.hide_immediately();
+        }
+    }
+
+    /// Destroy the popup role before the underlying wl_surface.
+    #[cfg(feature = "text-suggestion")]
+    pub fn destroy_popup_surface(&mut self) {
+        if let Some(popup) = self.popup_surface.take() {
+            popup.destroy();
+            debug!("Destroyed zwp_input_popup_surface_v2");
+        }
+    }
+
+    /// Return the user's explicitly chosen suggestion, otherwise preserve
+    /// the text they actually typed. Merely displaying the first suggestion
+    /// must not silently autocomplete the composition.
+    pub fn get_commit_text(&self) -> String {
+        #[cfg(feature = "text-suggestion")]
+        {
+            if self.candidate_state.manually_selected()
+                && let Some(candidate) = self.candidate_state.selected()
+            {
+                return candidate.text.clone();
+            }
+        }
+
+        self.get_preedit()
     }
 
     pub fn get_preedit(&self) -> String {
@@ -166,6 +305,11 @@ impl InputMethodState {
         if !self.pending_chars.is_empty() {
             log_pending(self, PendingOp::Clear(reason));
             self.pending_chars.clear();
+        }
+        #[cfg(feature = "text-suggestion")]
+        {
+            self.candidate_state.clear();
+            self.update_popup_surface();
         }
     }
 }

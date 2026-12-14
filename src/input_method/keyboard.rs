@@ -14,6 +14,9 @@ use crate::input_method::state::{InputMethodState, PendingOp, log_pending};
 const IDLE_COMMIT_MS: u128 = 1000;
 const FORWARD_TIMEOUT_MS: u64 = 50;
 
+#[cfg(feature = "text-suggestion")]
+const ISO_LEFT_TAB_KEYSYM: u32 = 0xfe20;
+
 pub fn defer_forward_key(
     state: &mut InputMethodState,
     time: u32,
@@ -55,11 +58,11 @@ pub fn tick_idle_commit(state: &mut InputMethodState) {
     }
 
     debug!(
-        "Idle commit after {}ms, committing preedit",
+        "Idle commit after {}ms, committing composition",
         last.elapsed().as_millis()
     );
 
-    let text = state.get_preedit();
+    let text = state.get_commit_text();
     if let Some(im) = &state.input_method {
         im.set_preedit_string(String::new(), 0, 0);
         log_pending(state, PendingOp::Commit(&text));
@@ -247,7 +250,7 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
             && !state.pending_chars.is_empty()
             && let Some(im) = &state.input_method
         {
-            let text = state.get_preedit();
+            let text = state.get_commit_text();
             im.set_preedit_string(String::new(), 0, 0);
             log_pending(state, PendingOp::Commit(&text));
             im.commit_string(text);
@@ -276,6 +279,47 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
             state.backspace_last_repeat = None;
         }
         return;
+    }
+
+    // Tab cycles candidates only when there is more than one suggestion.
+    // Otherwise it keeps its normal meaning (focus navigation / indentation).
+    #[cfg(feature = "text-suggestion")]
+    {
+        let mode = state.app_state.lock().unwrap().current_mode;
+        let is_sensitive_field = matches!(
+            state.content_purpose,
+            ContentPurpose::Password
+                | ContentPurpose::Digits
+                | ContentPurpose::Pin
+                | ContentPurpose::Number
+        );
+
+        let candidate_suggestions_enabled = mode != InputMode::English && !is_sensitive_field;
+        let is_tab_key =
+            keysym.raw() == xkb::keysyms::KEY_Tab || keysym.raw() == ISO_LEFT_TAB_KEYSYM;
+        if is_tab_key && candidate_suggestions_enabled && state.candidate_state.len() > 1 {
+            if is_pressed {
+                let shift_active =
+                    xkb_keystate.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
+                if shift_active || keysym.raw() == ISO_LEFT_TAB_KEYSYM {
+                    state.candidate_state.previous();
+                } else {
+                    state.candidate_state.next();
+                }
+                state.update_popup_surface();
+                debug!(
+                    "Candidate selection changed: index={:?} text={:?}",
+                    state.candidate_state.selected_index(),
+                    state
+                        .candidate_state
+                        .selected()
+                        .map(|candidate| candidate.text.as_str()),
+                );
+            }
+            // Consume both press and release so the application does not receive
+            // an unmatched Tab release after IME candidate navigation.
+            return;
+        }
     }
 
     let forward_keys = [
@@ -317,8 +361,8 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
             && !state.pending_chars.is_empty()
             && let Some(im) = &state.input_method
         {
-            let text = state.get_preedit();
-            debug!("Navigation key, committing preedit: {:?}", text);
+            let text = state.get_commit_text();
+            debug!("Navigation key, committing text: {:?}", text);
             im.set_preedit_string(String::new(), 0, 0);
             log_pending(state, PendingOp::Commit(&text));
             im.commit_string(text);
@@ -411,9 +455,13 @@ fn handle_backspace(state: &mut InputMethodState) {
         return;
     };
     log_pending(state, PendingOp::Pop(removed));
+    let preedit = state.get_preedit();
+
+    #[cfg(feature = "text-suggestion")]
+    state.refresh_candidates();
+
+    trace!("After backspace preedit: {:?}", preedit);
     if let Some(im) = &state.input_method {
-        let preedit = state.get_preedit();
-        trace!("After backspace preedit: {:?}", preedit);
         im.set_preedit_string(preedit, -1, -1);
         state.im_commit();
     }
@@ -426,20 +474,22 @@ fn handle_char(
     key: u32,
     key_state: WEnum<KeyState>,
 ) {
-    let Some(im) = &state.input_method else {
+    if state.input_method.is_none() {
         warn!("handle_char called but input_method is None");
         return;
-    };
+    }
     let first_char = ch.chars().next().unwrap();
 
     match first_char {
         ' ' => {
-            let mut text = state.get_preedit();
+            let mut text = state.get_commit_text();
             text.push(' ');
 
-            im.set_preedit_string(String::new(), 0, 0);
-            log_pending(state, PendingOp::Commit(&text));
-            im.commit_string(text);
+            if let Some(im) = &state.input_method {
+                im.set_preedit_string(String::new(), 0, 0);
+                log_pending(state, PendingOp::Commit(&text));
+                im.commit_string(text);
+            }
             state.im_commit();
             state.clear_pending("space");
         }
@@ -448,11 +498,13 @@ fn handle_char(
 
             if !mode.is_valid_continuation(first_char) {
                 if !state.pending_chars.is_empty() {
-                    let mut text = state.get_preedit();
+                    let mut text = state.get_commit_text();
                     text.push_str(&ch);
-                    im.set_preedit_string(String::new(), 0, 0);
-                    log_pending(state, PendingOp::Commit(&text));
-                    im.commit_string(text);
+                    if let Some(im) = &state.input_method {
+                        im.set_preedit_string(String::new(), 0, 0);
+                        log_pending(state, PendingOp::Commit(&text));
+                        im.commit_string(text);
+                    }
                     state.im_commit();
                     state.clear_pending("non_continuation");
                 } else {
@@ -464,8 +516,14 @@ fn handle_char(
             state.pending_chars.extend(ch.chars());
             log_pending(state, PendingOp::Push(&ch));
             let preedit = state.get_preedit();
+
+            #[cfg(feature = "text-suggestion")]
+            state.refresh_candidates();
+
             trace!("Preedit updated: {:?}", preedit);
-            im.set_preedit_string(preedit, -1, -1);
+            if let Some(im) = &state.input_method {
+                im.set_preedit_string(preedit, -1, -1);
+            }
             state.im_commit();
         }
     }
@@ -502,7 +560,7 @@ fn toggle_mode(state: &mut InputMethodState) {
     if let Some(im) = &state.input_method
         && !state.pending_chars.is_empty()
     {
-        let text = state.get_preedit();
+        let text = state.get_commit_text();
         im.set_preedit_string(String::new(), 0, 0);
         log_pending(state, PendingOp::Commit(&text));
         im.commit_string(text);

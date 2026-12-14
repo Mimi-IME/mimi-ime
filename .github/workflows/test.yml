@@ -1,0 +1,52 @@
+name: Test
+run-name: Test by ${{ github.actor }}
+
+on:
+  push:
+    branches:
+      - "*"
+  pull_request:
+    branches:
+      - "*"
+
+jobs:
+  test:
+    name: Test (${{ matrix.features.name }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: No default features
+            args: --no-default-features
+          - name: Notifications
+            args: --features notifications
+          - name: Text suggestion
+            args: --no-default-features --features text-suggestion
+          - name: All features
+            args: --all-features
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Cache cargo registry
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}-${{ matrix.features.name }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-test-
+
+      - name: Run tests
+        run: nix develop --command cargo test ${{ matrix.features.args }}
