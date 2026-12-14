@@ -26,7 +26,6 @@ strip = true
 tokio = { version = "1.54.2", features = ["rt", "macros", "signal"] }
 ksni = "0.3.9"
 users = "0.11.0"
-vi = "0.8.0"
 wayland-client = "0.31.15"
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 xkbcommon = "0.9.0"
@@ -43,3 +42,4 @@ unicode-normalization = { version = "0.1.26", optional = true }
 memmap2 = { version = "0.9.12", optional = true }
 tiny-skia = { version = "0.12.0", optional = true }
 cosmic-text = { version = "0.19.0", optional = true }
+uvie = "3.1.8"
