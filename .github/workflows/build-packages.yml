@@ -41,7 +41,9 @@ jobs:
             pkg-config \
             libwayland-dev \
             libxkbcommon-dev \
-            ca-certificates
+            ca-certificates \
+            file \
+            binutils
 
       - name: Install Rust
         run: |
