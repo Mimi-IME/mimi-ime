@@ -1,7 +1,9 @@
 pub mod app;
+#[cfg(feature = "text-suggestion")]
 pub mod candidate;
 pub mod config;
 pub mod input_method;
 pub mod notification;
+#[cfg(feature = "text-suggestion")]
 pub mod popup;
 pub mod systray;

@@ -60,12 +60,8 @@ mod tests {
 
     #[test]
     fn animation_reaches_target() {
-        let animation = ScalarAnimation::new(
-            0.0,
-            1.0,
-            Duration::from_millis(100),
-            Easing::EaseOutCubic,
-        );
+        let animation =
+            ScalarAnimation::new(0.0, 1.0, Duration::from_millis(100), Easing::EaseOutCubic);
 
         let end = Instant::now() + Duration::from_millis(100);
 

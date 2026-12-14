@@ -17,7 +17,7 @@ pub fn score_candidate(candidate_text: &str, normalized_query: &str) -> i32 {
 }
 
 pub fn rank_candidates(candidates: &mut [Candidate]) {
-    candidates.sort_by(|left, right| right.score.cmp(&left.score));
+    candidates.sort_by_key(|left| std::cmp::Reverse(left.score));
 }
 
 #[cfg(test)]

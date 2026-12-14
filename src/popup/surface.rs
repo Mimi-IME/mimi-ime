@@ -23,7 +23,10 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_v2::ZwpInputMethodV2, zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
 };
 
-use crate::candidate::{Candidate, CandidateState};
+use crate::{
+    candidate::{Candidate, CandidateState},
+    popup::renderer::RenderOptions,
+};
 
 use super::{
     animation::{Easing, ScalarAnimation},
@@ -426,10 +429,13 @@ impl PopupSurface {
             layout::POPUP_WIDTH,
             self.target_height,
             &self.displayed_candidates,
-            self.selected_index,
-            highlight_y,
-            self.opacity,
+            RenderOptions {
+                selected_index: self.selected_index,
+                highlight_top: highlight_y,
+                opacity: self.opacity,
+            },
         );
+
         if !rendered {
             return;
         }
@@ -437,13 +443,8 @@ impl PopupSurface {
         // tiny-skia writes premultiplied RGBA; WL_SHM_FORMAT_ARGB8888 is
         // little-endian BGRA in memory. Alpha and premultiplication are kept.
         #[cfg(target_endian = "little")]
-        for pixel in self.mmap[start..end].chunks_exact_mut(4) {
+        for pixel in self.mmap[start..end].as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
-        }
-        #[cfg(target_endian = "big")]
-        for pixel in self.mmap[start..end].chunks_exact_mut(4) {
-            let [red, green, blue, alpha] = [pixel[0], pixel[1], pixel[2], pixel[3]];
-            pixel.copy_from_slice(&[alpha, red, green, blue]);
         }
 
         if self.is_animating() {
@@ -486,9 +487,7 @@ fn create_shm_file(size: usize) -> io::Result<File> {
                     let _ = fs::remove_file(&path);
                     return Err(error);
                 }
-                if let Err(error) = fs::remove_file(&path) {
-                    return Err(error);
-                }
+                fs::remove_file(&path)?;
                 return Ok(file);
             }
             Err(error) => last_error = Some(error),

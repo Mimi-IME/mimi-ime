@@ -7,6 +7,12 @@ use crate::candidate::Candidate;
 
 use super::{layout, theme::PopupTheme};
 
+pub struct RenderOptions {
+    pub selected_index: usize,
+    pub highlight_top: f32,
+    pub opacity: f32,
+}
+
 /// CPU renderer for the IME popup. It produces premultiplied RGBA bytes;
 /// `PopupSurface` converts those bytes to the mandatory Wayland ARGB8888
 /// little-endian memory layout before attaching the SHM buffer.
@@ -42,9 +48,7 @@ impl PopupRenderer {
         width: u32,
         height: u32,
         candidates: &[Candidate],
-        selected_index: usize,
-        highlight_top: f32,
-        opacity: f32,
+        options: RenderOptions,
     ) -> bool {
         let Some(mut pixmap) = PixmapMut::from_bytes(bytes, width, height) else {
             return false;
@@ -52,7 +56,7 @@ impl PopupRenderer {
         pixmap.fill(tiny_skia::Color::TRANSPARENT);
 
         let rows = candidates.len().min(layout::MAX_VISIBLE_CANDIDATES);
-        if rows == 0 || opacity <= 0.0 {
+        if rows == 0 || options.opacity <= 0.0 {
             return true;
         }
 
@@ -65,10 +69,10 @@ impl PopupRenderer {
             width as f32 - 1.0,
             card_height - 1.0,
             theme.corner_radius,
-            with_opacity(theme.background, opacity),
+            with_opacity(theme.background, options.opacity),
         );
 
-        let selected_top = highlight_top.clamp(
+        let selected_top = options.highlight_top.clamp(
             layout::OUTER_PADDING,
             layout::OUTER_PADDING + rows.saturating_sub(1) as f32 * layout::ROW_HEIGHT,
         );
@@ -79,7 +83,7 @@ impl PopupRenderer {
             width as f32 - 14.0,
             layout::ROW_HEIGHT - 2.0,
             theme.row_radius,
-            with_opacity(theme.selected_background, opacity),
+            with_opacity(theme.selected_background, options.opacity),
         );
 
         // Keep a very subtle one-pixel outline to visually separate the popup
@@ -89,14 +93,14 @@ impl PopupRenderer {
             width as f32,
             card_height,
             theme.corner_radius,
-            with_opacity(theme.border, opacity),
+            with_opacity(theme.border, options.opacity),
         );
 
         // cosmic-text reports glyph coverage in the callback color alpha.
         // Blend directly into tiny-skia's premultiplied RGBA byte buffer.
         let pixel_data = pixmap.data_mut();
         for (index, candidate) in candidates.iter().take(rows).enumerate() {
-            let is_selected = index == selected_index;
+            let is_selected = index == options.selected_index;
             let color = if is_selected {
                 theme.selected_foreground
             } else {
@@ -135,7 +139,7 @@ impl PopupRenderer {
                         glyph_width,
                         glyph_height,
                         glyph_color,
-                        opacity,
+                        options.opacity,
                     );
                 },
             );
@@ -209,8 +213,10 @@ fn draw_border(pixmap: &mut PixmapMut<'_>, width: f32, height: f32, radius: f32,
     let mut paint = Paint::default();
     paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
     paint.anti_alias = true;
-    let mut stroke = tiny_skia::Stroke::default();
-    stroke.width = 1.0;
+    let stroke = tiny_skia::Stroke {
+        width: 1.0,
+        ..Default::default()
+    };
     pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
 }
 

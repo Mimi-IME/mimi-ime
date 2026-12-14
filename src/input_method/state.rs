@@ -1,10 +1,7 @@
 use std::sync::{Arc, Mutex};
 use tracing::{debug, warn};
 use wayland_client::protocol::wl_keyboard::KeyState;
-use wayland_client::{
-    QueueHandle, WEnum,
-    protocol::{wl_compositor::WlCompositor, wl_seat, wl_shm::WlShm},
-};
+use wayland_client::{QueueHandle, WEnum, protocol::wl_seat};
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
     ChangeCause, ContentHint, ContentPurpose,
 };
@@ -15,14 +12,17 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use xkbcommon::xkb;
 
+use crate::{config::GlobalAppState, systray::tray::TrayCommand};
+
+#[cfg(feature = "text-suggestion")]
+use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
+
+#[cfg(feature = "text-suggestion")]
+use crate::candidate::{CandidateEngine, CandidateState};
+#[cfg(feature = "text-suggestion")]
 use crate::popup::{PopupRenderer, PopupSurface};
 
-use crate::{
-    candidate::{CandidateEngine, CandidateState},
-    config::GlobalAppState,
-    systray::tray::TrayCommand,
-};
-
+#[cfg(feature = "text-suggestion")]
 const MAX_CANDIDATES: usize = 8;
 
 #[derive(Debug)]
@@ -71,8 +71,6 @@ pub fn log_pending(state: &InputMethodState, op: PendingOp) {
 
 pub struct InputMethodState {
     pub seat: Option<wl_seat::WlSeat>,
-    pub compositor: Option<WlCompositor>,
-    pub shm: Option<WlShm>,
     pub im_manager: Option<ZwpInputMethodManagerV2>,
     pub input_method: Option<ZwpInputMethodV2>,
     pub keyboard_grab: Option<ZwpInputMethodKeyboardGrabV2>,
@@ -104,13 +102,22 @@ pub struct InputMethodState {
     pub surrounding_initialized: bool,
     pub pending_forward_keys: Vec<(u32, u32, WEnum<KeyState>)>,
     pub pending_forward_deadline: Option<std::time::Instant>,
+    pub ime_active: bool,
+
+    #[cfg(feature = "text-suggestion")]
+    pub compositor: Option<WlCompositor>,
+    #[cfg(feature = "text-suggestion")]
+    pub shm: Option<WlShm>,
 
     /// Current suggestions. The popup renderer can read this state later.
+    #[cfg(feature = "text-suggestion")]
     pub candidate_state: CandidateState,
+    #[cfg(feature = "text-suggestion")]
     candidate_engine: Option<Arc<CandidateEngine>>,
+    #[cfg(feature = "text-suggestion")]
     pub popup_renderer: PopupRenderer,
+    #[cfg(feature = "text-suggestion")]
     pub popup_surface: Option<PopupSurface>,
-    pub ime_active: bool,
 }
 
 impl InputMethodState {
@@ -120,8 +127,6 @@ impl InputMethodState {
     ) -> Self {
         Self {
             seat: None,
-            compositor: None,
-            shm: None,
             im_manager: None,
             input_method: None,
             keyboard_grab: None,
@@ -153,21 +158,32 @@ impl InputMethodState {
             surrounding_initialized: false,
             pending_forward_keys: Vec::new(),
             pending_forward_deadline: None,
-            candidate_state: CandidateState::default(),
-            candidate_engine: None,
-            popup_renderer: PopupRenderer::new(),
-            popup_surface: None,
             ime_active: false,
+
+            #[cfg(feature = "text-suggestion")]
+            compositor: None,
+            #[cfg(feature = "text-suggestion")]
+            shm: None,
+            #[cfg(feature = "text-suggestion")]
+            candidate_state: CandidateState::default(),
+            #[cfg(feature = "text-suggestion")]
+            candidate_engine: None,
+            #[cfg(feature = "text-suggestion")]
+            popup_renderer: PopupRenderer::new(),
+            #[cfg(feature = "text-suggestion")]
+            popup_surface: None,
         }
     }
 
     /// Install the engine once during application startup.
+    #[cfg(feature = "text-suggestion")]
     pub fn set_candidate_engine(&mut self, engine: Arc<CandidateEngine>) {
         self.candidate_engine = Some(engine);
         self.refresh_candidates();
     }
 
     /// Recompute suggestions from the transformed Vietnamese preedit.
+    #[cfg(feature = "text-suggestion")]
     pub fn refresh_candidates(&mut self) {
         let preedit = self.get_preedit();
         let candidates = self
@@ -182,6 +198,7 @@ impl InputMethodState {
 
     /// Create the compositor-managed popup lazily, after input-method activation,
     /// then send the latest candidates to its renderer.
+    #[cfg(feature = "text-suggestion")]
     pub fn update_popup_surface(&mut self) {
         if !self.ime_active {
             return;
@@ -208,12 +225,14 @@ impl InputMethodState {
         }
     }
 
+    #[cfg(feature = "text-suggestion")]
     pub fn popup_frame_done(&mut self, callback_id: u64, qh: &QueueHandle<InputMethodState>) {
         if let Some(popup) = self.popup_surface.as_mut() {
             popup.on_frame(callback_id, &mut self.popup_renderer, qh);
         }
     }
 
+    #[cfg(feature = "text-suggestion")]
     pub fn popup_buffer_released(&mut self, index: usize, qh: &QueueHandle<InputMethodState>) {
         if let Some(popup) = self.popup_surface.as_mut() {
             popup.on_buffer_release(index, &mut self.popup_renderer, qh);
@@ -222,6 +241,7 @@ impl InputMethodState {
 
     /// Detach the popup on deactivation while preserving its protocol role.
     /// The compositor will show the same input-popup surface again on activate.
+    #[cfg(feature = "text-suggestion")]
     pub fn hide_popup_surface(&mut self) {
         if let Some(popup) = self.popup_surface.as_mut() {
             popup.hide_immediately();
@@ -229,6 +249,7 @@ impl InputMethodState {
     }
 
     /// Destroy the popup role before the underlying wl_surface.
+    #[cfg(feature = "text-suggestion")]
     pub fn destroy_popup_surface(&mut self) {
         if let Some(popup) = self.popup_surface.take() {
             popup.destroy();
@@ -240,10 +261,13 @@ impl InputMethodState {
     /// the text they actually typed. Merely displaying the first suggestion
     /// must not silently autocomplete the composition.
     pub fn get_commit_text(&self) -> String {
-        if self.candidate_state.manually_selected()
-            && let Some(candidate) = self.candidate_state.selected()
+        #[cfg(feature = "text-suggestion")]
         {
-            return candidate.text.clone();
+            if self.candidate_state.manually_selected()
+                && let Some(candidate) = self.candidate_state.selected()
+            {
+                return candidate.text.clone();
+            }
         }
 
         self.get_preedit()
@@ -282,7 +306,10 @@ impl InputMethodState {
             log_pending(self, PendingOp::Clear(reason));
             self.pending_chars.clear();
         }
-        self.candidate_state.clear();
-        self.update_popup_surface();
+        #[cfg(feature = "text-suggestion")]
+        {
+            self.candidate_state.clear();
+            self.update_popup_surface();
+        }
     }
 }
