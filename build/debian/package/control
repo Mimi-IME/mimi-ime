@@ -1,0 +1,9 @@
+Package: mimi-ime
+Version: 1.6.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libc6, libwayland-client0, libxkbcommon0
+Maintainer: MimiIME
+Description: Vietnamese Wayland input method
+ A Rust-based Vietnamese input method for Wayland compositors.
