@@ -41,19 +41,23 @@ rustPlatform.buildRustPackage {
   };
 
   postInstall = ''
+    ${lib.optionalString enableTextSuggestion ''
+      install -Dm644 data/dictionaries/Viet22K.txt \
+        $out/share/dictionaries/Viet22K.txt
+    ''}
+
     wrapProgram $out/bin/mimi-ime \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [
         pkgs.wayland
         pkgs.libxkbcommon
-      ]}
+      ]} \
+      ${lib.optionalString enableTextSuggestion ''
+        --set MIMIIME_DEFAULT_VIETNAMESE_DICTIONARY \
+          "$out/share/dictionaries/Viet22K.txt"
+      ''}
 
     install -Dm644 images/mimi-ime-icon1.svg \
       $out/share/icons/hicolor/scalable/apps/mimi-ime.svg
-
-    ${lib.optionalString enableTextSuggestion ''
-      install -Dm644 data/dictionaries/Viet22K.txt \
-        $out/share/mimi-ime/dictionaries/Viet22K.txt
-    ''}
   '';
 
   meta = with lib; {
