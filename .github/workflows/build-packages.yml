@@ -1,3 +1,4 @@
+
 name: Build packages
 
 on:
@@ -21,30 +22,35 @@ jobs:
       - name: Build
         run: nix build .#default
 
-  build-ubuntu:
-    name: Build Ubuntu package
+  build-debian:
+    name: Build Debian 12 binary
     runs-on: ubuntu-latest
+
+    container:
+      image: debian:12
 
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          apt-get update
+          apt-get install -y \
+            curl \
             build-essential \
             pkg-config \
             libwayland-dev \
-            libxkbcommon-dev
+            libxkbcommon-dev \
+            ca-certificates
+
+      - name: Install Rust
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Build
         run: |
-          cargo build --release --locked \
-            --no-default-features \
-            --features notifications,text-suggestion
+          cargo build --release --locked
 
       - name: Inspect binary
         run: |
@@ -52,17 +58,18 @@ jobs:
           cargo --version
           file target/release/mimi-ime
           ldd target/release/mimi-ime
+          readelf --version-info target/release/mimi-ime | grep GLIBC_ || true
 
       - name: Upload binary
         uses: actions/upload-artifact@v6
         with:
-          name: mimi-ime-ubuntu-amd64
+          name: mimi-ime-debian12-amd64
           path: target/release/mimi-ime
           if-no-files-found: error
 
   release:
     name: Publish Release
-    needs: build-ubuntu
+    needs: build-debian
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
@@ -72,11 +79,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v6
         with:
-          name: mimi-ime-ubuntu-amd64
+          name: mimi-ime-debian12-amd64
           path: dist
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.deb
+          files: dist/mimi-ime
           generate_release_notes: true
 
