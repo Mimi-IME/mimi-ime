@@ -55,6 +55,8 @@ fn init_config() {
 mode = "English" # Options: English, Vni, Telex
 enable_vni = true
 enable_telex = true
+enable_auto_commit = true
+auto_commit_delay_ms = 1000
 
 [ui]
 theme = "System"

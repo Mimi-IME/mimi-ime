@@ -18,6 +18,8 @@ pub struct InputConfig {
     mode: String,
     enable_vni: Option<bool>,
     enable_telex: Option<bool>,
+    enable_auto_commit: Option<bool>,
+    auto_commit_delay_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +42,9 @@ pub fn get_app_config() -> GlobalAppState {
         "Telex" => InputMode::Telex,
         _ => InputMode::English,
     };
+    let enable_auto_commit = config.input.enable_auto_commit.unwrap_or(true);
+    let auto_commit_delay_ms = config.input.auto_commit_delay_ms.unwrap_or(1000);
+
     #[cfg(feature = "notifications")]
     let enable_mode_changed_notification = config
         .notification
@@ -76,6 +81,8 @@ pub fn get_app_config() -> GlobalAppState {
         enable_telex,
         enable_vni,
         enable_mode_changed_notification,
+        enable_auto_commit,
+        auto_commit_delay_ms,
     }
 }
 
@@ -85,6 +92,8 @@ pub fn set_app_config(
     hotkey: &str,
     enable_telex: bool,
     enable_vni: bool,
+    enable_auto_commit: bool,
+    auto_commit_delay_ms: u64,
 ) {
     let path = config_path();
 
@@ -112,6 +121,17 @@ pub fn set_app_config(
     input.insert("mode".into(), toml::Value::String(mode_str.into()));
     input.insert("enable_vni".into(), toml::Value::Boolean(enable_vni));
     input.insert("enable_telex".into(), toml::Value::Boolean(enable_telex));
+    input.insert(
+        "enable_auto_commit".into(),
+        toml::Value::Boolean(enable_auto_commit),
+    );
+    input.insert(
+        "auto_commit_delay_ms".into(),
+        toml::Value::Integer(
+            i64::try_from(auto_commit_delay_ms)
+                .expect("auto_commit_delay_ms exceeds TOML integer range"),
+        ),
+    );
 
     // Update [ui]
     let ui = root

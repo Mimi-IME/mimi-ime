@@ -34,6 +34,8 @@ pub fn handle_tray_command(command: TrayCommand, state: &mut GlobalAppState) {
                 &state.hotkey,
                 state.enable_telex,
                 state.enable_vni,
+                state.enable_auto_commit,
+                state.auto_commit_delay_ms,
             );
 
             state.current_mode = mode;

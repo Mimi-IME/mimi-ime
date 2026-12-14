@@ -18,6 +18,8 @@ pub struct GlobalAppState {
     pub enable_telex: bool,
     pub enable_vni: bool,
     pub enable_mode_changed_notification: bool,
+    pub enable_auto_commit: bool,
+    pub auto_commit_delay_ms: u64,
 }
 
 impl GlobalAppState {
