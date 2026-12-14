@@ -44,8 +44,7 @@ use crate::candidate::CandidateEngine;
 const DICTIONARY_PATH_ENV: &str = "MIMIIME_VIETNAMESE_DICTIONARY";
 
 #[cfg(feature = "text-suggestion")]
-const DEFAULT_DICTIONARY_PATH_ENV: &str =
-    "MIMIIME_DEFAULT_VIETNAMESE_DICTIONARY";
+const DEFAULT_DICTIONARY_PATH_ENV: &str = "MIMIIME_DEFAULT_VIETNAMESE_DICTIONARY";
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for InputMethodState {
     fn event(
@@ -475,7 +474,9 @@ pub fn start_input_method(
                 }
             },
             None => {
-                warn!("No Vietnamese dictionary path configured. IME will run without suggestions.");
+                warn!(
+                    "No Vietnamese dictionary path configured. IME will run without suggestions."
+                );
                 None
             }
         }
