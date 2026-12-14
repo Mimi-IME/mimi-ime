@@ -41,9 +41,11 @@ use crate::systray::tray::TrayCommand;
 use crate::candidate::CandidateEngine;
 
 #[cfg(feature = "text-suggestion")]
-const DEFAULT_VIETNAMESE_DICTIONARY: &str = "data/dictionaries/Viet22K.txt";
-#[cfg(feature = "text-suggestion")]
 const DICTIONARY_PATH_ENV: &str = "MIMIIME_VIETNAMESE_DICTIONARY";
+
+#[cfg(feature = "text-suggestion")]
+const DEFAULT_DICTIONARY_PATH_ENV: &str =
+    "MIMIIME_DEFAULT_VIETNAMESE_DICTIONARY";
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for InputMethodState {
     fn event(
@@ -448,27 +450,34 @@ pub fn start_input_method(
     // Load once before entering the reconnect loop. A compositor reconnect must
     // not force MimiIME to parse and rebuild the dictionary again.
     #[cfg(feature = "text-suggestion")]
-    let dictionary_path = std::env::var_os(DICTIONARY_PATH_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_VIETNAMESE_DICTIONARY));
+    let candidate_engine = {
+        let dictionary_path = std::env::var_os(DICTIONARY_PATH_ENV)
+            .or_else(|| std::env::var_os(DEFAULT_DICTIONARY_PATH_ENV))
+            .map(PathBuf::from);
 
-    #[cfg(feature = "text-suggestion")]
-    let candidate_engine = match crate::app::load_candidate_engine(&dictionary_path) {
-        Ok(engine) => {
-            info!(
-                "Vietnamese candidate dictionary loaded: {} entries from {}",
-                engine.dictionary_len(),
-                dictionary_path.display()
-            );
-            Some(engine)
-        }
-        Err(error) => {
-            warn!(
-                "Vietnamese candidate dictionary unavailable at {}: {}. IME will run without suggestions.",
-                dictionary_path.display(),
-                error
-            );
-            None
+        match dictionary_path {
+            Some(path) => match crate::app::load_candidate_engine(&path) {
+                Ok(engine) => {
+                    info!(
+                        "Vietnamese candidate dictionary loaded: {} entries from {}",
+                        engine.dictionary_len(),
+                        path.display()
+                    );
+                    Some(engine)
+                }
+                Err(error) => {
+                    warn!(
+                        "Vietnamese candidate dictionary unavailable at {}: {}. IME will run without suggestions.",
+                        path.display(),
+                        error
+                    );
+                    None
+                }
+            },
+            None => {
+                warn!("No Vietnamese dictionary path configured. IME will run without suggestions.");
+                None
+            }
         }
     };
 
