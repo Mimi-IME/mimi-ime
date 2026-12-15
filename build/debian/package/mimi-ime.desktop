@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=MimiIME
+GenericName=Vietnamese Input Method
+Comment=Vietnamese input method for Wayland
+Exec=mimi-ime
+Icon=mimi-ime
+Terminal=false
+Type=Application
+Categories=Utility;Accessibility;
+Keywords=Vietnamese;IME;Input Method;
+StartupNotify=false
+

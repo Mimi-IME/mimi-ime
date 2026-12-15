@@ -1,22 +1,89 @@
 name: Build packages
+
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-flake-package:
-    name: Build flake package
+  build-nix:
+    name: Build Nix package
     runs-on: ubuntu-latest
+
     steps:
-      - name: Check out repository code
-        uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Magic Nix Cache
-        uses: DeterminateSystems/magic-nix-cache-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
 
-      - name: Build flake package
+      - name: Build
         run: nix build .#default
+
+  build-debian:
+    name: Build Debian package
+    runs-on: ubuntu-latest
+
+    # Debian 12 (Bookworm), with Rust and Git preinstalled.
+    container:
+      image: rust:1-bookworm
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y \
+            build-essential \
+            pkg-config \
+            libwayland-dev \
+            libxkbcommon-dev \
+            python3 \
+            file \
+            binutils \
+            dpkg-dev
+
+      - name: Build Debian package
+        run: |
+          chmod +x build/debian/build.sh
+          ./build/debian/build.sh
+
+      - name: Inspect package
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v6
+        with:
+          name: mimi-ime-debian12-amd64
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build-debian
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Debian package
+        uses: actions/download-artifact@v6
+        with:
+          name: mimi-ime-debian12-amd64
+          path: dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
+
