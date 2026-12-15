@@ -5,9 +5,11 @@ pub mod logging;
 pub mod paths;
 pub mod settings;
 pub mod state;
+pub mod watcher;
 
 pub use input_mode::InputMode;
 pub use logging::init_logging;
 pub use paths::init_dir;
-pub use settings::{AppSettings, get_app_config, set_app_config};
+pub use settings::{AppSettings, ConfigError, get_app_config, reload_app_config, set_app_config};
 pub use state::{GlobalAppState, ThemeMode};
+pub use watcher::watch_config_file;
