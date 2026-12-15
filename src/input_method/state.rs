@@ -1,5 +1,5 @@
 use std::sync::{Arc, Mutex};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 use wayland_client::protocol::wl_keyboard::KeyState;
 use wayland_client::{QueueHandle, WEnum, protocol::wl_seat};
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
@@ -103,6 +103,13 @@ pub struct InputMethodState {
     pub pending_forward_keys: Vec<(u32, u32, WEnum<KeyState>)>,
     pub pending_forward_deadline: Option<std::time::Instant>,
     pub ime_active: bool,
+    /// MIMIIME_NO_PREEDIT forces composition mode 2 regardless of the config.
+    force_surrounding: bool,
+    /// Bytes of composition currently inserted inline (Surrounding Mode only).
+    pub inline_bytes: usize,
+    /// Backend used to render the current composition, if one is active.
+    /// This lets a config change switch modes without leaving stale preedit text.
+    composition_surrounding: Option<bool>,
 
     #[cfg(feature = "text-suggestion")]
     pub compositor: Option<WlCompositor>,
@@ -120,11 +127,58 @@ pub struct InputMethodState {
     pub popup_surface: Option<PopupSurface>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CompositionModeTransition {
+    delete_inline_before: u32,
+    clear_preedit: bool,
+}
+
+/// Calculate cleanup required when switching between preedit and inline mode.
+fn composition_mode_transition(
+    previous_surrounding: Option<bool>,
+    next_surrounding: bool,
+    inline_bytes: usize,
+) -> CompositionModeTransition {
+    match previous_surrounding {
+        Some(true) if !next_surrounding => CompositionModeTransition {
+            delete_inline_before: inline_bytes.min(u32::MAX as usize) as u32,
+            clear_preedit: false,
+        },
+        Some(false) if next_surrounding => CompositionModeTransition {
+            delete_inline_before: 0,
+            clear_preedit: true,
+        },
+        _ => CompositionModeTransition {
+            delete_inline_before: 0,
+            clear_preedit: false,
+        },
+    }
+}
+
+/// Wayland delete_surrounding_text offsets and UTF-8 text lengths are byte-based.
+fn inline_replacement(preexisting_bytes: usize, replacement: &str) -> (u32, usize) {
+    (
+        preexisting_bytes.min(u32::MAX as usize) as u32,
+        replacement.len(),
+    )
+}
+
 impl InputMethodState {
     pub fn new(
         app_state: Arc<Mutex<GlobalAppState>>,
         notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
     ) -> Self {
+        let force_surrounding = std::env::var_os("MIMIIME_NO_PREEDIT").is_some();
+        let config_surrounding = app_state.lock().unwrap().use_delete_surrounding();
+        info!(
+            "Composition mode: {}",
+            if force_surrounding || config_surrounding {
+                "2 (delete surrounding text)"
+            } else {
+                "1 (preedit)"
+            }
+        );
+
         Self {
             seat: None,
             im_manager: None,
@@ -159,6 +213,9 @@ impl InputMethodState {
             pending_forward_keys: Vec::new(),
             pending_forward_deadline: None,
             ime_active: false,
+            force_surrounding,
+            inline_bytes: 0,
+            composition_surrounding: None,
 
             #[cfg(feature = "text-suggestion")]
             compositor: None,
@@ -294,6 +351,100 @@ impl InputMethodState {
         result
     }
 
+    /// Mode 2 (delete surrounding text) instead of mode 1 (preedit).
+    /// Read on every use so that a config reload takes effect immediately.
+    pub fn use_surrounding(&self) -> bool {
+        self.force_surrounding || self.app_state.lock().unwrap().use_delete_surrounding()
+    }
+
+    /// Show the current composition using the configured composition mode.
+    ///
+    /// Preedit Mode delegates composition rendering to the client. Surrounding
+    /// Mode inserts the transformed text as ordinary text and replaces it on
+    /// each update.
+    pub fn show_preedit(&mut self, preedit: String) {
+        let Some(im) = self.input_method.clone() else {
+            return;
+        };
+
+        let surrounding = self.use_surrounding();
+
+        // A configuration change may happen while the user is composing.
+        // Tear down the previous representation before creating the new one.
+        let transition = composition_mode_transition(
+            self.composition_surrounding,
+            surrounding,
+            self.inline_bytes,
+        );
+
+        if transition.delete_inline_before > 0 {
+            im.delete_surrounding_text(transition.delete_inline_before, 0);
+            self.inline_bytes = 0;
+        }
+        if transition.clear_preedit {
+            im.set_preedit_string(String::new(), 0, 0);
+        }
+
+        if surrounding {
+            let (delete_before, replacement_bytes) =
+                inline_replacement(self.inline_bytes, &preedit);
+            if delete_before > 0 {
+                im.delete_surrounding_text(delete_before, 0);
+            }
+
+            self.inline_bytes = replacement_bytes;
+            im.commit_string(preedit);
+        } else {
+            self.inline_bytes = 0;
+            let cursor = preedit.len() as i32;
+            debug!("set_preedit_string text={:?} cursor={}", preedit, cursor);
+            im.set_preedit_string(preedit, cursor, cursor);
+        }
+
+        self.composition_surrounding = Some(surrounding);
+    }
+
+    /// Commit final text, replacing the currently displayed composition.
+    pub fn commit_text(&mut self, text: String) {
+        let Some(im) = self.input_method.clone() else {
+            return;
+        };
+
+        let current_surrounding = self.use_surrounding();
+        let was_surrounding = self.composition_surrounding.unwrap_or(current_surrounding);
+
+        if was_surrounding && self.inline_bytes > 0 {
+            im.delete_surrounding_text(self.inline_bytes as u32, 0);
+        }
+
+        // Clear any old preedit even if the user changed the config while
+        // composing and the current setting is now Surrounding Mode.
+        if !was_surrounding {
+            im.set_preedit_string(String::new(), 0, 0);
+        }
+
+        self.inline_bytes = 0;
+        self.composition_surrounding = None;
+        im.commit_string(text);
+    }
+
+    /// Forget the active composition representation.
+    ///
+    /// Surrounding text is already committed into the client, so dropping its
+    /// tracking must not delete it. Preedit text, however, must be cleared.
+    pub fn drop_preedit(&mut self) {
+        let was_surrounding = self.composition_surrounding.unwrap_or_else(|| self.use_surrounding());
+
+        if !was_surrounding
+            && let Some(im) = &self.input_method
+        {
+            im.set_preedit_string(String::new(), 0, 0);
+        }
+
+        self.inline_bytes = 0;
+        self.composition_surrounding = None;
+    }
+
     pub fn im_commit(&mut self) {
         if self.serial == 0 {
             debug!("im_commit deferred (serial=0, no Done yet)");
@@ -313,6 +464,11 @@ impl InputMethodState {
     }
 
     pub fn clear_pending(&mut self, reason: &'static str) {
+        // The caller decides whether the composition is finalized or dropped.
+        // In Surrounding Mode the visible text is already committed, so only
+        // forget its replacement tracking here.
+        self.inline_bytes = 0;
+        self.composition_surrounding = None;
         if !self.pending_chars.is_empty() {
             log_pending(self, PendingOp::Clear(reason));
             self.pending_chars.clear();
@@ -324,3 +480,56 @@ impl InputMethodState {
         }
     }
 }
+
+
+
+#[cfg(test)]
+mod composition_logic_tests {
+    use super::{composition_mode_transition, inline_replacement};
+
+    #[test]
+    fn switching_from_inline_to_preedit_deletes_tracked_inline_bytes() {
+        assert_eq!(
+            composition_mode_transition(Some(true), false, 5),
+            super::CompositionModeTransition {
+                delete_inline_before: 5,
+                clear_preedit: false,
+            }
+        );
+    }
+
+    #[test]
+    fn switching_from_preedit_to_inline_clears_old_preedit() {
+        assert_eq!(
+            composition_mode_transition(Some(false), true, 0),
+            super::CompositionModeTransition {
+                delete_inline_before: 0,
+                clear_preedit: true,
+            }
+        );
+    }
+
+    #[test]
+    fn unchanged_composition_mode_does_not_request_transition_cleanup() {
+        assert_eq!(
+            composition_mode_transition(Some(true), true, 7),
+            super::CompositionModeTransition {
+                delete_inline_before: 0,
+                clear_preedit: false,
+            }
+        );
+    }
+
+    #[test]
+    fn inline_replacement_uses_utf8_byte_lengths() {
+        // "ấ" is one Unicode scalar value but three UTF-8 bytes.
+        assert_eq!(inline_replacement(3, "ấ"), (3, 3));
+        assert_eq!(inline_replacement(6, "tiếng"), (6, 7));
+    }
+
+    #[test]
+    fn inline_replacement_handles_empty_text() {
+        assert_eq!(inline_replacement(4, ""), (4, 0));
+    }
+}
+

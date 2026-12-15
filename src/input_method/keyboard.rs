@@ -70,11 +70,8 @@ pub fn tick_idle_commit(state: &mut InputMethodState) {
 
     let text = state.get_commit_text();
 
-    if let Some(im) = &state.input_method {
-        im.set_preedit_string(String::new(), 0, 0);
-        log_pending(state, PendingOp::Commit(&text));
-        im.commit_string(text);
-    }
+    log_pending(state, PendingOp::Commit(&text));
+    state.commit_text(text);
 
     state.im_commit();
     state.clear_pending("idle_commit");
@@ -253,14 +250,10 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
     }
 
     if ctrl_active || alt_active {
-        if is_pressed
-            && !state.pending_chars.is_empty()
-            && let Some(im) = &state.input_method
-        {
+        if is_pressed && !state.pending_chars.is_empty() {
             let text = state.get_commit_text();
-            im.set_preedit_string(String::new(), 0, 0);
             log_pending(state, PendingOp::Commit(&text));
-            im.commit_string(text);
+            state.commit_text(text);
             state.im_commit();
             state.clear_pending("ctrl_alt");
         }
@@ -364,15 +357,11 @@ fn handle_key(state: &mut InputMethodState, time: u32, key: u32, key_state: WEnu
             return;
         }
 
-        if is_pressed
-            && !state.pending_chars.is_empty()
-            && let Some(im) = &state.input_method
-        {
+        if is_pressed && !state.pending_chars.is_empty() {
             let text = state.get_commit_text();
             debug!("Navigation key, committing text: {:?}", text);
-            im.set_preedit_string(String::new(), 0, 0);
             log_pending(state, PendingOp::Commit(&text));
-            im.commit_string(text);
+            state.commit_text(text);
             state.im_commit();
             state.clear_pending("nav_key");
             if keysym.raw() == xkb::keysyms::KEY_Return {
@@ -457,8 +446,12 @@ fn virtual_key_time(state: &InputMethodState) -> u32 {
         .unwrap_or(0)
 }
 
+fn pop_pending_char(pending_chars: &mut Vec<char>) -> Option<char> {
+    pending_chars.pop()
+}
+
 fn handle_backspace(state: &mut InputMethodState) {
-    let Some(removed) = state.pending_chars.pop() else {
+    let Some(removed) = pop_pending_char(&mut state.pending_chars) else {
         return;
     };
     log_pending(state, PendingOp::Pop(removed));
@@ -468,9 +461,31 @@ fn handle_backspace(state: &mut InputMethodState) {
     state.refresh_candidates();
 
     trace!("After backspace preedit: {:?}", preedit);
-    if let Some(im) = &state.input_method {
-        im.set_preedit_string(preedit, -1, -1);
-        state.im_commit();
+    state.show_preedit(preedit);
+    state.im_commit();
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CharAction {
+    CommitSpace,
+    CommitWithChar,
+    Forward,
+    Append,
+}
+
+/// Decide how a printable character affects the current composition.
+///
+/// This is deliberately independent from Wayland so the routing rules can be
+/// regression-tested without constructing an input-method proxy.
+fn classify_char(mode: InputMode, has_pending: bool, ch: char) -> CharAction {
+    if ch == ' ' {
+        CharAction::CommitSpace
+    } else if mode.is_valid_continuation(ch) {
+        CharAction::Append
+    } else if has_pending {
+        CharAction::CommitWithChar
+    } else {
+        CharAction::Forward
     }
 }
 
@@ -487,39 +502,31 @@ fn handle_char(
     }
     let first_char = ch.chars().next().unwrap();
 
-    match first_char {
-        ' ' => {
+    let mode = state.app_state.lock().unwrap().current_mode;
+    let action = classify_char(mode, !state.pending_chars.is_empty(), first_char);
+
+    match action {
+        CharAction::CommitSpace => {
             let mut text = state.get_commit_text();
             text.push(' ');
 
-            if let Some(im) = &state.input_method {
-                im.set_preedit_string(String::new(), 0, 0);
-                log_pending(state, PendingOp::Commit(&text));
-                im.commit_string(text);
-            }
+            log_pending(state, PendingOp::Commit(&text));
+            state.commit_text(text);
             state.im_commit();
             state.clear_pending("space");
         }
-        _ => {
-            let mode = state.app_state.lock().unwrap().current_mode;
-
-            if !mode.is_valid_continuation(first_char) {
-                if !state.pending_chars.is_empty() {
-                    let mut text = state.get_commit_text();
-                    text.push_str(&ch);
-                    if let Some(im) = &state.input_method {
-                        im.set_preedit_string(String::new(), 0, 0);
-                        log_pending(state, PendingOp::Commit(&text));
-                        im.commit_string(text);
-                    }
-                    state.im_commit();
-                    state.clear_pending("non_continuation");
-                } else {
-                    forward_key(state, time, key, key_state);
-                }
-                return;
-            }
-
+        CharAction::CommitWithChar => {
+            let mut text = state.get_commit_text();
+            text.push_str(&ch);
+            log_pending(state, PendingOp::Commit(&text));
+            state.commit_text(text);
+            state.im_commit();
+            state.clear_pending("non_continuation");
+        }
+        CharAction::Forward => {
+            forward_key(state, time, key, key_state);
+        }
+        CharAction::Append => {
             state.pending_chars.extend(ch.chars());
             log_pending(state, PendingOp::Push(&ch));
             let preedit = state.get_preedit();
@@ -528,9 +535,7 @@ fn handle_char(
             state.refresh_candidates();
 
             trace!("Preedit updated: {:?}", preedit);
-            if let Some(im) = &state.input_method {
-                im.set_preedit_string(preedit, -1, -1);
-            }
+            state.show_preedit(preedit);
             state.im_commit();
         }
     }
@@ -564,13 +569,10 @@ fn check_hotkey(
 }
 
 fn toggle_mode(state: &mut InputMethodState) {
-    if let Some(im) = &state.input_method
-        && !state.pending_chars.is_empty()
-    {
+    if !state.pending_chars.is_empty() {
         let text = state.get_commit_text();
-        im.set_preedit_string(String::new(), 0, 0);
         log_pending(state, PendingOp::Commit(&text));
-        im.commit_string(text);
+        state.commit_text(text);
         state.im_commit();
         state.clear_pending("toggle_mode");
     }
@@ -583,3 +585,84 @@ fn toggle_mode(state: &mut InputMethodState) {
         .send(crate::systray::tray::TrayCommand::ModeChanged(new_mode))
         .ok();
 }
+
+
+#[cfg(test)]
+mod composition_routing_tests {
+    use super::{CharAction, classify_char, pop_pending_char};
+    use crate::config::InputMode;
+
+    #[test]
+    fn telex_keeps_letters_in_the_active_composition() {
+        assert_eq!(
+            classify_char(InputMode::Telex, true, 's'),
+            CharAction::Append
+        );
+        assert_eq!(
+            classify_char(InputMode::Telex, true, 'a'),
+            CharAction::Append
+        );
+    }
+
+    #[test]
+    fn vni_keeps_letters_and_vni_digits_in_the_active_composition() {
+        assert_eq!(
+            classify_char(InputMode::Vni, true, '1'),
+            CharAction::Append
+        );
+        assert_eq!(
+            classify_char(InputMode::Vni, true, 'a'),
+            CharAction::Append
+        );
+        // VNI mode accepts ordinary letters as part of words; this does not
+        // mean Telex tone keys are interpreted as VNI commands.
+        assert_eq!(
+            classify_char(InputMode::Vni, true, 's'),
+            CharAction::Append
+        );
+    }
+
+    #[test]
+    fn non_continuation_commits_current_composition_with_new_character() {
+        assert_eq!(
+            classify_char(InputMode::Telex, true, '.'),
+            CharAction::CommitWithChar
+        );
+    }
+
+    #[test]
+    fn non_continuation_without_composition_is_forwarded() {
+        assert_eq!(
+            classify_char(InputMode::Telex, false, '.'),
+            CharAction::Forward
+        );
+    }
+
+
+    #[test]
+    fn backspace_removes_one_unicode_scalar_from_raw_input() {
+        let mut pending = vec!['a', 'ấ'];
+        assert_eq!(pop_pending_char(&mut pending), Some('ấ'));
+        assert_eq!(pending, vec!['a']);
+    }
+
+    #[test]
+    fn backspace_on_empty_composition_is_a_noop() {
+        let mut pending = Vec::new();
+        assert_eq!(pop_pending_char(&mut pending), None);
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn space_commits_composition_with_a_trailing_space() {
+        assert_eq!(
+            classify_char(InputMode::Telex, true, ' '),
+            CharAction::CommitSpace
+        );
+        assert_eq!(
+            classify_char(InputMode::Telex, false, ' '),
+            CharAction::CommitSpace
+        );
+    }
+}
+

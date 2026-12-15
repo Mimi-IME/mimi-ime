@@ -3,7 +3,7 @@ use std::{error::Error, fmt, fs, path::PathBuf};
 
 use super::input_mode::InputMode;
 use super::paths::config_path;
-use super::state::{GlobalAppState, ThemeMode};
+use super::state::{CompositionMode, GlobalAppState, ThemeMode};
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -58,6 +58,7 @@ pub struct InputConfig {
     enable_auto_commit: Option<bool>,
     auto_commit_delay_ms: Option<u64>,
     enable_text_suggestion: Option<bool>,
+    composition_mode: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +109,16 @@ pub fn get_app_config() -> Result<GlobalAppState, ConfigError> {
 
     let enable_text_suggestion = config.input.enable_text_suggestion.unwrap_or(true);
 
+    // 1 = preedit (default), 2 = delete surrounding text.
+    let composition_mode = match config.input.composition_mode {
+        None | Some(1) => CompositionMode::Preedit,
+        Some(2) => CompositionMode::DeleteSurrounding,
+        Some(other) => {
+            tracing::warn!("Unknown composition_mode {other}, falling back to 1 (preedit)");
+            CompositionMode::Preedit
+        }
+    };
+
     let theme = match config.ui.as_ref().and_then(|ui| ui.theme.as_deref()) {
         Some("Light") => ThemeMode::Light,
         Some("Dark") => ThemeMode::Dark,
@@ -140,6 +151,7 @@ pub fn get_app_config() -> Result<GlobalAppState, ConfigError> {
         enable_auto_commit,
         auto_commit_delay_ms,
         enable_text_suggestion,
+        composition_mode,
     })
 }
 

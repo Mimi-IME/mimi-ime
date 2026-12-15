@@ -58,6 +58,7 @@ enable_telex = true
 enable_auto_commit = true
 auto_commit_delay_ms = 1000
 enable_text_suggestion = true
+composition_mode = 1 # 1: preedit, 2: delete surrounding text
 
 [ui]
 theme = "System"

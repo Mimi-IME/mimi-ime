@@ -57,3 +57,7 @@ impl Transformer for UvieTransformer {
         output.push_str(engine.current_composing());
     }
 }
+
+#[cfg(test)]
+#[path = "input_mode_tests.rs"]
+mod tests;
