@@ -1,7 +1,7 @@
 use tracing::info;
 
 use crate::{
-    config::{AppSettings, GlobalAppState, set_app_config},
+    config::{AppSettings, ConfigError, GlobalAppState, set_app_config},
     systray::tray::TrayCommand,
 };
 
@@ -21,11 +21,14 @@ pub fn load_candidate_engine(path: impl AsRef<Path>) -> io::Result<Arc<Candidate
     CandidateEngine::load(path).map(Arc::new)
 }
 
-pub fn handle_tray_command(command: TrayCommand, state: &mut GlobalAppState) {
+pub fn handle_tray_command(
+    command: TrayCommand,
+    state: &mut GlobalAppState,
+) -> Result<(), ConfigError> {
     match command {
         TrayCommand::ModeChanged(mode) => {
             if !state.enabled_modes().contains(&mode) {
-                return;
+                return Ok(());
             }
 
             set_app_config(AppSettings {
@@ -37,11 +40,13 @@ pub fn handle_tray_command(command: TrayCommand, state: &mut GlobalAppState) {
                 enable_auto_commit: state.enable_auto_commit,
                 auto_commit_delay_ms: state.auto_commit_delay_ms,
                 enable_text_suggestion: state.enable_text_suggestion,
-            });
+            })?;
 
             state.current_mode = mode;
 
             info!("Application: input mode changed to {:?}", mode);
         }
     }
+
+    Ok(())
 }
