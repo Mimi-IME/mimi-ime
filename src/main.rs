@@ -66,10 +66,8 @@ async fn main() {
     let current_mode = app_state.lock().unwrap().current_mode;
     info!("Loaded config, current mode: {:?}", current_mode);
 
-    let mut sigterm = signal(SignalKind::terminate())
-        .expect("install SIGTERM handler");
-    let mut sigint = signal(SignalKind::interrupt())
-        .expect("install SIGINT handler");
+    let mut sigterm = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+    let mut sigint = signal(SignalKind::interrupt()).expect("install SIGINT handler");
 
     // Shared shutdown signal for all asynchronous background tasks.
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -84,25 +82,23 @@ async fn main() {
         }
     });
 
-    let tray_handle: Arc<Mutex<Option<ksni::Handle<MimiTray>>>> =
-        Arc::new(Mutex::new(None));
+    let tray_handle: Arc<Mutex<Option<ksni::Handle<MimiTray>>>> = Arc::new(Mutex::new(None));
 
-    let (config_changed_tx, mut config_changed_rx) =
-        tokio::sync::mpsc::unbounded_channel();
+    let (config_changed_tx, mut config_changed_rx) = tokio::sync::mpsc::unbounded_channel();
 
     let config_path = mimi_ime::config::paths::config_path();
 
-    let config_watcher =
-        match mimi_ime::config::watch_config_file(&config_path, config_changed_tx) {
-            Ok(watcher) => {
-                info!("Config watcher started: {}", config_path.display());
-                Some(watcher)
-            }
-            Err(error) => {
-                error!("Failed to start config watcher: {}", error);
-                None
-            }
-        };
+    let config_watcher = match mimi_ime::config::watch_config_file(&config_path, config_changed_tx)
+    {
+        Ok(watcher) => {
+            info!("Config watcher started: {}", config_path.display());
+            Some(watcher)
+        }
+        Err(error) => {
+            error!("Failed to start config watcher: {}", error);
+            None
+        }
+    };
 
     // Reload configuration when filesystem events arrive.
     let app_state_reload = app_state.clone();
