@@ -625,26 +625,31 @@ fn try_connect(
             break;
         }
 
-        let timeout = if state.backspace_held_since.is_some() || state.pending_forward_deadline.is_some() {
-            std::time::Duration::from_millis(10)
-        } else {
-            std::time::Duration::from_millis(100)
-        };
+        let timeout =
+            if state.backspace_held_since.is_some() || state.pending_forward_deadline.is_some() {
+                std::time::Duration::from_millis(10)
+            } else {
+                std::time::Duration::from_millis(100)
+            };
 
         // polling uses oneshot interest, so re-arm it on every iteration
-        let interest = if want_write { Event::all(0) } else { Event::readable(0) };
+        let interest = if want_write {
+            Event::all(0)
+        } else {
+            Event::readable(0)
+        };
         poller.modify(wayland_fd, interest)?;
 
         events.clear();
         poller.wait(&mut events, Some(timeout))?;
 
-        if !events.is_empty() {
-            if let Some(guard) = event_queue.prepare_read() {
-                match guard.read() {
-                    Ok(_) => {}
-                    Err(e) if would_block(&e) => {}
-                    Err(e) => return Err(e.into()),
-                }
+        if !events.is_empty()
+            && let Some(guard) = event_queue.prepare_read()
+        {
+            match guard.read() {
+                Ok(_) => {}
+                Err(e) if would_block(&e) => {}
+                Err(e) => return Err(e.into()),
             }
         }
     }
