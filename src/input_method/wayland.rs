@@ -1,9 +1,11 @@
 use polling::{Event, Events, Poller};
+use std::io::ErrorKind;
 use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex};
 use tracing::{debug, error, info, warn};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
+    backend::WaylandError,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{wl_registry, wl_seat},
 };
@@ -509,6 +511,10 @@ pub fn start_input_method(
     Ok(())
 }
 
+fn would_block(e: &WaylandError) -> bool {
+    matches!(e, WaylandError::Io(io) if io.kind() == ErrorKind::WouldBlock)
+}
+
 fn try_connect(
     app_state: Arc<Mutex<GlobalAppState>>,
     notifier: tokio::sync::mpsc::UnboundedSender<TrayCommand>,
@@ -608,7 +614,12 @@ fn try_connect(
         crate::input_method::keyboard::tick_idle_commit(&mut state);
         crate::input_method::keyboard::tick_pending_forward(&mut state);
 
-        event_queue.flush()?;
+        let mut want_write = false;
+        match event_queue.flush() {
+            Ok(()) => {}
+            Err(e) if would_block(&e) => want_write = true,
+            Err(e) => return Err(e.into()),
+        }
 
         if !state.app_state.lock().unwrap().is_running {
             break;
@@ -621,12 +632,24 @@ fn try_connect(
                 std::time::Duration::from_millis(100)
             };
 
+        // polling uses oneshot interest, so re-arm it on every iteration
+        let interest = if want_write {
+            Event::all(0)
+        } else {
+            Event::readable(0)
+        };
+        poller.modify(wayland_fd, interest)?;
+
         events.clear();
         poller.wait(&mut events, Some(timeout))?;
-        if !events.is_empty() {
-            poller.modify(wayland_fd, Event::readable(0))?;
-            if let Some(guard) = event_queue.prepare_read() {
-                guard.read()?;
+
+        if !events.is_empty()
+            && let Some(guard) = event_queue.prepare_read()
+        {
+            match guard.read() {
+                Ok(_) => {}
+                Err(e) if would_block(&e) => {}
+                Err(e) => return Err(e.into()),
             }
         }
     }
