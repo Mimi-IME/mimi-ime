@@ -9,6 +9,16 @@ pub enum ThemeMode {
     Dark,
 }
 
+/// How the composition is shown in the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompositionMode {
+    /// `composition_mode = 1`: send the composition as a preedit string.
+    Preedit,
+    /// `composition_mode = 2`: insert the composition as real text and replace
+    /// it with `delete_surrounding_text` + `commit_string` on every key.
+    DeleteSurrounding,
+}
+
 #[derive(Debug, Clone)]
 pub struct GlobalAppState {
     pub current_mode: InputMode,
@@ -21,9 +31,14 @@ pub struct GlobalAppState {
     pub enable_auto_commit: bool,
     pub auto_commit_delay_ms: u64,
     pub enable_text_suggestion: bool,
+    pub composition_mode: CompositionMode,
 }
 
 impl GlobalAppState {
+    pub fn use_delete_surrounding(&self) -> bool {
+        self.composition_mode == CompositionMode::DeleteSurrounding
+    }
+
     pub fn enabled_modes(&self) -> Vec<InputMode> {
         let mut modes = vec![InputMode::English];
         if self.enable_vni {

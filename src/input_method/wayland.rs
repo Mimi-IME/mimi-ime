@@ -158,7 +158,8 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                 if let Some(kb) = state.keyboard_grab.take() {
                     kb.release();
                 }
-                if !state.pending_chars.is_empty() {
+                // In mode 2 the text is already in the field.
+                if !state.pending_chars.is_empty() && !state.use_surrounding() {
                     let text = state.get_commit_text();
                     im.set_preedit_string(String::new(), 0, 0);
                     im.commit_string(text);
@@ -193,10 +194,8 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
                         } else {
                             "surrounding_cursor"
                         };
+                        state.drop_preedit();
                         state.clear_pending(reason);
-                        if let Some(im) = &state.input_method {
-                            im.set_preedit_string(String::new(), 0, 0);
-                        }
                         state.im_commit();
                     }
                 }
@@ -296,10 +295,8 @@ impl Dispatch<ZwpInputMethodV2, ()> for InputMethodState {
 
                 if external && !state.pending_chars.is_empty() {
                     debug!("External state change — clearing stale preedit");
+                    state.drop_preedit();
                     state.clear_pending("done_external");
-                    if let Some(im) = &state.input_method {
-                        im.set_preedit_string(String::new(), 0, 0);
-                    }
                     state.im_commit();
                 }
             }
